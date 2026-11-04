@@ -1,0 +1,43 @@
+/*=l0*/
+//
+// Callees for ./runfortran.sh: genuine BESM-6 FORTRAN, compiled by Dubna's
+// own resident *FORTRAN, would call each of these directly -- a real
+// external caller, not this compiler's own P/MF-wrapped call path.
+//
+// Declaring an entry routine's body FORTRAN is temporarily disabled at the
+// parser (see AGENTS.md and work.p2c/base.cc's defineRoutine), so every
+// entry below is a compile error until that capability comes back;
+// commented out for the same reason.
+//
+// extern void fadd(float *a, float *b, float *c) fortran {
+//     *c = *a + *b;
+// }
+//
+// FADD returns its result through an output pointer; FADDV returns it the
+// normal way, exercising a genuine FORTRAN function call (X = FADDV(A,B))
+// rather than a CALL statement -- a materially different convention, since
+// a FORTRAN function reference passes a hidden result-address argument the
+// callee never names explicitly.
+//
+// extern float faddv(float *a, float *b) fortran {
+//     return *a + *b;
+// }
+//
+// Stack leakage check: the address of a local, cast through int (the only
+// width the cast survives) to float (the only representation FORTRAN and
+// this compiler agree on) for the trip back. Repeated calls from the same
+// FORTRAN call site must return the same address -- a leak across crossing
+// P/NN shows up as drift. DEPTH's own local is the nested mark: reliably
+// one frame deeper than FADDR's and different on every call, which is what
+// proves this reads a live address rather than returning a constant.
+//
+// int depth() {
+// int inner;
+//     return (int)&inner;
+// }
+//
+// extern void faddr(float *outer, float *nested) fortran {
+// int local;
+//     *outer = (float)(int)&local;
+//     *nested = (float)depth();
+// }

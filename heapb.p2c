@@ -1,0 +1,37 @@
+/*=l0*/
+//
+// The module heapa.p2c loads with LOADGO.  The extern-marked HEAPB definition
+// becomes an entry point of the object module, and LOADGO names it in a single
+// word -- six characters -- so HEAPB is what the loader is asked for.  This
+// half has no MAIN, so it gets no level-1 code: no file init and no pool init
+// either, and what it allocates comes out of whatever pool the caller left
+// behind.
+//
+// The arguments LOADGO was given ahead of the name arrive as this routine's
+// parameters, by reference: X and Y address the caller's own variables, and
+// the store through Y is what the caller reads back.
+//
+// It keeps its state in locals.  Module-level data would land on the caller's
+// at the same offset, the way separately compiled halves share it.
+//
+int setup() assembler;
+//
+typedef int *intptr;
+//
+extern void heapb(int *x, int *y) {
+int f0, f1;
+intptr p, q;
+    printf(" B ARGS X=%d Y=%d\n", *x, *y);
+    f0  =  setup();
+    p = malloc(1); *p = 777;
+    q = malloc(1); *q = 888;
+    f1  =  setup();
+    // A function pointer is the routine's entry address, so HEAPB reports
+    // where the loader put it, a local's address where its frame is, and a
+    // parameter's value the caller's variable it addresses -- alongside what
+    // it allocated.
+    printf(" B CODE=%05o FRAME=%05o ARG=%05o P=%05o Q=%05o NEXT=%05o\n",
+           (int)heapb, (int)&f0, (int)x, (int)p, (int)q, f1);
+    printf(" B ALLOC P+%d Q+%d NEXT+%d\n", (int)p - f0, (int)q - f0, f1 - f0);
+    *y  =  999;
+}

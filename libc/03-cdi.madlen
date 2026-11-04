@@ -7,35 +7,36 @@ C   [M15-1] = the dividend, ACC = the divisor
 C   M13 = return link
 C
 C An integer word here carries no exponent, so XORing the
-C integer zero into it gives the same value as a real; the AVX
-C that follows negates nothing, its operand being the zero word
-C at address 0, but the normalization that comes after a
-C negation is what A/X wants of its divisor.
+C integer zero into it gives the same value as a real.  A/X is
+C not exact over the whole 41-bit integer range: in particular,
+C a negative quotient just above an integer may round down onto
+C that integer.  Its fraction is then already gone and cannot be
+C recovered by taking the magnitude afterwards.
 C
-C The quotient leaves A/X as a real and its fraction has to go.
-C Aligning against the integer zero shifts the fraction out, but
-C a right shift of a two's complement mantissa goes toward minus
-C infinity, which would floor.  So AMX aligns the magnitude
-C instead and AVX puts the sign back afterwards: the fraction is
-C dropped before the sign returns, which is what makes the
-C truncation go toward zero.  That is C/TR's sequence, applied
-C to the quotient rather than to an argument, and it leaves the
-C mode register at 7 the same way.
+C Divide the operand magnitudes instead.  The positive quotient
+C can be aligned against integer zero to discard its fraction,
+C after which AVX reapplies sign(a) XOR sign(b).  The final AEX
+C both strips the integer exponent and leaves logical omega.
 C
-C The words above the stack top are scratch, for the quotient as
-C much as for the divisor: nothing of the caller's lives there.
+C Stack after the caller's dividend a is: tagged b, sign word,
+C and normalized |b|.  The stack-mode instructions remove those
+C words again, and UTM removes a and b, so the helper consumes the
+C caller's one argument word as before.
 C===========================================================
                 , ntr ,          . normalize and round
-            1   , aex , 11b      . =I0  the divisor as a real
-                , avx ,          . normalize it for A/X
-            15  , stx , 1        . park it above the stack, pop the dividend
-            1   , aex , 11b      . =I0  the dividend as a real
-                , avx ,          . normalize it too
-            15  , a/x , 2        . the real quotient
+            1   , aex , 11b      . =I0  tag b as an integer real
+            15  , atx ,          . push tagged b
+            15  , aex ,-2        . sign word = b XOR raw a
+            15  , xts ,-2        . push sign word, reload tagged b
+            15  , avx ,-2        . |b|, normalized using saved b's sign
+            15  , xts ,-4        . push |b|, reload raw a
+            1   , aex , 11b      . =I0  tag a as an integer real
+            15  , avx ,-4        . |a|, normalized using raw a's sign
+            15  , a/x ,          . |a| / |b|, pop |b|
                 , ntr , 3        . suppress normalization and rounding
-            15  , atx , 1        . keep the quotient for its sign
-            1   , amx , 11b      . =I0  align |q|: the fraction is gone
-            15  , avx , 1        . negate it back if the quotient was negative
+            1   , a+x , 11b      . =I0  align |q|: discard the fraction
+            15  , avx ,          . pop sign word and reapply the sign
+            15  , utm ,-2        . drop tagged b and raw a
             1   , aex , 11b      . =I0  strip the integer exponent
             13  , uj  ,
                 , end ,

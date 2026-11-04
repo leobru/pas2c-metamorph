@@ -1,0 +1,61 @@
+/*=k9,l0*/
+//
+// The calling half of the LOADGO test.  LOADGO is the loader entry that reads
+// a module in by name and starts it; the name is its last argument, and in F+
+// mode every argument goes by reference and none is type-checked.  The mode
+// has to be turned on twice: the declaration switches it off again.
+//
+/*=f+*/
+void loadgo() fortran;
+/*=f+*/
+int setup() assembler;
+void rollup(int mark) assembler;
+//
+typedef int *intptr;
+//
+// The pool pointer and the two blocks are locals: module-level data is shared
+// with whatever the loaded module declares at the same offset, the way
+// separately compiled halves share it.  GMARK is the global that says so.
+//
+int gmark;
+//
+void main(int argc, char **argv) {
+int f0, f1, f2, mark, ax, ay;
+intptr p, q, r, b;
+    mark  =  12345;
+    ax  =  4242;
+    ay  =  1717;
+    gmark  =  54321;
+    f0  =  setup();
+    p = malloc(1); *p = 111;
+    q = malloc(1); *q = 222;
+    b = malloc(4);
+    b[0] = 1; b[1] = 2; b[2] = 3; b[3] = 4;
+    f1  =  setup();
+    printf(" A CODE=%05o FRAME=%05o ARG=%05o P=%05o Q=%05o B=%05o NEXT=%05o\n",
+           (int)main, (int)&mark, (int)&ax, (int)p, (int)q, (int)b, f1);
+    printf(" A ALLOC P+%d Q+%d B+%d NEXT+%d\n",
+           (int)p - f0, (int)q - f0, (int)b - f0, f1 - f0);
+    printf(" A ARGS X=%d Y=%d\n", ax, ay);
+    // Everything a FORTRAN routine is given goes by reference, so what HEAPB
+    // receives are the addresses of AX and AY themselves.
+    loadgo(ax, ay, 'HEAPB ');
+    f2  =  setup();
+    printf(" A BACK ARGS X=%d Y=%d\n", ax, ay);
+    printf(" A BACK FREE +%d\n", f2 - f1);
+    printf(" A BACK P=%d Q=%d B=%d,%d,%d,%d\n", *p, *q, b[0], b[1], b[2], b[3]);
+    if (mark == 12345)
+        printf(" A BACK LOCAL KEPT\n");
+    else
+        printf(" A BACK LOCAL LOST\n");
+    if (gmark == 54321)
+        printf(" A BACK GLOBAL KEPT\n");
+    else
+        printf(" A BACK GLOBAL LOST\n");
+    // The pool pointer is the caller's to put back: R lands on the word the
+    // loaded module had taken, and what the caller allocated before the call
+    // is still there.
+    rollup(f1);
+    r = malloc(1); *r = 333;
+    printf(" A ROLLUP R+%d VALUE=%d P=%d\n", (int)r - f0, *r, *p);
+}

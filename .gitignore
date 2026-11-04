@@ -46,5 +46,13 @@ base
 !lexer.pas
 !quine.p2c
 !pasinput-prefill.p2c
+!lexdump.p2c
+!tokens.p2c
+!flib.p2c
+!heapa.p2c
+!heapb.p2c
+!seplib.p2c
+!sepmain.p2c
+!build-ccom.dub
 !build_pascom.dub
 !tests/*.p2c

@@ -1,0 +1,32 @@
+/*=l0*/
+//
+// The other half of the separately compiled program.  ADDUP and HOWMANY are
+// entry points of seplib.p2c, declared here as externals and resolved when
+// the two modules are loaded together.
+//
+// Every module-level variable is EXTERN, which is what separate compilation
+// requires: module data otherwise takes its slot in the one frame all modules
+// address, so a private global in one module would land on whatever the other
+// declared at the same offset.  CALLS is the shared counter, set here and
+// read back through HOWMANY, which is the two halves naming one variable.
+//
+// OWNER is declared in both halves and is a different variable in each: a
+// static lives in the module's own private common, which the loader does not
+// merge with another module's block of the same name.
+//
+extern int calls;
+extern int i, sum;
+static int owner = 222;
+extern int addup(int, int);
+extern int howmany();
+extern int libowner();
+//
+void main(int argc, char **argv) {
+    calls = 0;
+    sum = 0;
+    for (i = 1; i <= 4; ++i)
+        sum = addup(sum, i);
+    printf(" SUM  =%d\n", sum);
+    printf(" CALLS=%d\n", howmany());
+    printf(" OWNER=%d %d\n", owner, libowner());
+}

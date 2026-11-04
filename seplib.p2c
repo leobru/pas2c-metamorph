@@ -1,0 +1,31 @@
+/*=l0*/
+//
+// One half of a separately compiled program.  Each routine definition marked
+// extern becomes an entry point of the object module, so the other half can
+// call it by name.  This half has no MAIN, so it gets no level-1 code at all:
+// what the module offers is its entry points.
+//
+// A global shared between the two halves is EXTERN in both, which gives it a
+// named block the loader merges.  A plain global would instead take its slot
+// in the one frame all module-level data shares, and collide with whatever
+// the other half declared at the same offset.
+//
+// A STATIC is the opposite: it goes in this module's own private common, so
+// the same name in the other half is a different variable.  Both halves
+// declare 'owner' and neither can see the other's.
+//
+extern int calls;
+static int owner = 111;
+//
+extern int addup(int a, int b) {
+    calls = calls + 1;
+    return a + b;
+}
+//
+extern int howmany() {
+    return calls;
+}
+//
+extern int libowner() {
+    return owner;
+}
