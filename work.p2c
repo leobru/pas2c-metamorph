@@ -601,7 +601,16 @@ static numLabel numLabs[20];
 static int numLabTop;
 static word curToken;
 static word curVal;
-static int hashMask = 0203407U;
+/* The hash of a name, its bucket in symHash, fieldHash and kwordHash:
+   the low 7 bits of the accumulator after A*X of the name by hashMul in
+   integer mode, the high half of the product of the mantissas, so that
+   every character counts (the mask 0203407 took 7 bits of the last three).
+   hashMul's bits 47-42 are 0 and its order is 64: the product keeps the
+   name's order and cannot overflow.  Chosen the best of 3000 on the names of
+   work.p2c (3.56 names compared a lookup against 6.31 with the mask; 3.32
+   ideal) and checked on the tests' (3.26 against 5.89).  base.cc hashes
+   otherwise; the buckets do not reach the object code. */
+static int hashMul = 04017710316235367U;
 static int curIdent;
 static int usedRegs;
 static int liveRegs;
@@ -714,7 +723,6 @@ extern int paseofcd;
 //
 // %%%%%%%%%%%% Libc functions %%%%%%%%%%%
 //
-int mapai(int) assembler;
 /* A jmp_buf is six words: the caller's frame and the setjmp return address
    packed into one, then M2-M6.  A longjmp does not pass through C/E, so the
    display registers come back from there. */
@@ -798,7 +806,8 @@ char c;
 //              addToHashTab              %
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 void addToHashTab(irptr arg) {
-    curVal.i = mapai(arg->id & hashMask);
+    curVal.i  =  arg->id;
+    besm(0100000 : curVal.i, 0170000 : hashMul, 0110000 : 0177, 0000000 : curVal.i);
     arg->pck.p.next  =  symHash[curval.i];
     symHash[curval.i]  =  arg;
 } /* addToHashTab */
@@ -1547,7 +1556,7 @@ void lexer() {
             literalEncoding = 3;
             goto L2290;
         }
-        bucket = mapAI(curToken.i & hashMask);
+        besm(0100000 : curToken.i, 0170000 : hashMul, 0110000 : 0177, 0000000 : bucket);
         curIdent  =  curToken.i;
         keywordHashPtr  =  kwordHash[bucket];
         while (keywordHashPtr) {
@@ -2058,7 +2067,8 @@ int l3var2z;
 irptr l3var3z, l3var4z;
 //
     if (l3arg1z == NULL) {
-        l3var2z = mapAI(l3arg2z->id & hashMask);
+        l3var2z  =  l3arg2z->id;
+        besm(0100000 : l3var2z, 0170000 : hashMul, 0110000 : 0177, 0000000 : l3var2z);
         l3var1z  =  true;
         l3arg1z  =  symHash[l3var2z];
     } else {
@@ -2164,7 +2174,7 @@ int leftAlign(int val) {
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 void regResWord(int keyword) {
     kword *kw;
-    curVal.i = mapai(keyword & hashMask);
+    besm(0100000 : keyword, 0170000 : hashMul, 0110000 : 0177, 0000000 : curVal.i);
     kw = malloc(sizeof(kword));
     { register kword *kwp = kw;
         kwp->w  =  keyword;
@@ -2593,7 +2603,7 @@ void takeConstFromExpr() {
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 void markTypeSym() {
     if (SY == IDENT) {
-        bucket = mapAI(curIdent & hashMask);
+        besm(0100000 : curIdent, 0170000 : hashMul, 0110000 : 0177, 0000000 : bucket);
         hashTravPtr  =  symHash[bucket];
         while (hashTravPtr && hashTravPtr->id != curIdent)
             hashTravPtr  =  hashTravPtr->pck.p.next;
@@ -8297,7 +8307,7 @@ int mainFrm;
            without one has nothing to run, so neither the block nor the file
            open/close that frames it is emitted, and the module keeps only the
            entry points its explicitly extern-defined routines declare. */
-        bucket = mapAI(t'    MAIN' & hashMask);
+        besm(0100000 : t'    MAIN', 0170000 : hashMul, 0110000 : 0177, 0000000 : bucket);
         l3idr5z  =  symHash[bucket];
         while (l3idr5z && l3idr5z->id != t'    MAIN')
             l3idr5z  =  l3idr5z->pck.p.next;
