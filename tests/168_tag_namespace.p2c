@@ -1,0 +1,57 @@
+/*=k9,l0*/
+// struct/union/enum tags occupy a namespace separate from ordinary names.
+// A later declaration can reuse a tag, and routine-local tags shadow outer
+// tags without changing the same-spelled variable.
+
+int cell;
+struct cell { int value; } first;
+struct cell second;
+
+int view;
+union view { int word; float real; } shared;
+union view another;
+
+int color;
+enum color { RED = 3, GREEN } shade;
+enum color shade2;
+
+struct holder {
+    union payload { int number; float real; } data;
+    union payload copy;
+    struct pair { int left, right; } coords;
+    struct pair more;
+    union { int number; float real; } untagged;
+    enum state { IDLE = 8, BUSY } state;
+} nested;
+
+void main(int argc, char **argv) {
+    struct cell { int left, right; } local;
+    first.value = 11;
+    second.value = 22;
+    shared.word = 33;
+    another.word = 44;
+    shade = GREEN;
+    shade2 = RED;
+    cell = 55;
+    view = 66;
+    color = 77;
+    nested.data.number = 101;
+    nested.copy.number = 102;
+    nested.coords.left = 103;
+    nested.coords.right = 104;
+    nested.more.left = 105;
+    nested.more.right = 106;
+    nested.untagged.number = 107;
+    nested.state = BUSY;
+    printf("OUTER %d %d %d %d %d %d %d %d %d\n",
+           first.value, second.value, shared.word, another.word,
+           shade, shade2, cell, view, color);
+    local.left = 88;
+    local.right = 99;
+    printf("INNER %d %d CELL %d\n", local.left, local.right, cell);
+    printf("NESTED %d %d %d %d %d %d %d %d\n",
+           nested.data.number, nested.copy.number,
+           nested.coords.left, nested.coords.right,
+           nested.more.left, nested.more.right,
+           nested.untagged.number, nested.state);
+}

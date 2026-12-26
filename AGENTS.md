@@ -159,7 +159,7 @@ promotion needed after definition-mode reads.
 
 - `struct` and `union` share `kindStruct`; union fields overlap and size is the
   maximum member size. Inline anonymous records promote their fields. Named
-  nested union fields and a C tag namespace remain TODOs.
+  nested records use the separate `struct`/`union`/`enum` tag namespace.
 - `__packed struct` allocates fields from the high end; `__packed __lsb struct`
   allocates from bit 0. A C-style `field:width` makes the containing record
   packed.
@@ -198,9 +198,8 @@ promotion needed after definition-mode reads.
 - Dereferencing a right-aligned pointer field needs no shift or mask: `WTC`
   and `ATI` use the low address bits. `genDeref` clears the slice state in that
   case.
-- Multiword assignment currently copies correctly only when its result is not
-  reused. Chaining (`a = b = c`) and `(a = b).field` remain broken; see
-  `TODO.md` and `TODO_multiword.md`.
+- Multiword assignment answers with an addressable result. Chaining, computed
+  pointer lvalues, and field selection from an assignment result are supported.
 - A mixed `intvar += realexpr` is also a known limitation; use
   `intvar = intvar + realexpr`. The reverse direction works.
 
@@ -251,6 +250,4 @@ promotion needed after definition-mode reads.
 
 - `TODO.md` is the concise authoritative list of unfinished language/compiler
   work.
-- `TODO_multiword.md` describes the confirmed multiword-assignment-result bug
-  and its intended fix.
 - `FILE.md` records unresolved packed multiword file behavior and FCB questions.

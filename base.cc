@@ -223,7 +223,7 @@ enum Symbol {
 
 enum IdClass {
         TYPEID,     ENUMID,     ROUTINEID,  VARID,
-        FIELDID,    REGID,      STATICID
+        FIELDID,    REGID,      STATICID,   TAGID
 };
 
 enum Insn {
@@ -1727,6 +1727,33 @@ void addToHashTab(IdentRecPtr arg)
     int bucket = (arg->id % 65535) % 128;
     arg->pck.nidx = ord(symHash[bucket]);
     symHash[bucket] = arg;
+}
+
+IdentRecPtr findTag(int64_t name, int64_t bucket)
+{
+    /* The reversed bucket gives tags a separate namespace in symHash. */
+    IdentRecPtr found = symHash[127 - bucket];
+    while (found and
+           (found->id != name or found->pck.cl != TAGID))
+        found = found->next();
+    return found;
+}
+
+IdentRecPtr addTag(int64_t name, int64_t bucket,
+                   Symbol tagKind, TPtr typ)
+{
+    int64_t tagBkt = 127 - bucket;
+    IdentRecPtr tag = besm6_alloc_record<IdentRec>(
+        offsetof(IdentRec, szIdent));
+    tag->pck.nidx = ord(symHash[tagBkt]);
+    tag->id = name;
+    tag->pck.offset = curFrameRegTemplate;
+    tag->pck.cl = TAGID;
+    tag->typ = typ;
+    tag->list() = NULL;
+    tag->value() = tagKind;
+    symHash[tagBkt] = tag;
+    return tag;
 }
 
 void error(int64_t errNo);
@@ -5142,6 +5169,7 @@ void genCopy()
 {
     int64_t size;
     InsnList * lhsIns, * rhsIns;
+    ExprPtr & exprToGen = genFullExpr::super.back()->exprToGen;
     int64_t &work = genFullExpr::super.back()->work;
     InsnList * &otherIns = genFullExpr::super.back()->otherIns;
 
@@ -5163,11 +5191,20 @@ void genCopy()
             rhsIns->tail->next = lhsIns->head;
         if (lhsIns->tail)
             rhsIns->tail = lhsIns->tail;
+        rhsIns->typ = exprToGen->vt.typ;
         rhsIns->regsused = rhsIns->regsused | lhsIns->regsused | Bits(0);
         rhsIns->ilm = ilRVAL;
+        rhsIns->st = stWORD;
         insnList = rhsIns;
     } else {
+        lhsIns = insnList;
         genFullExpr::super.back()->prepMultiWord();
+        /* The copy loop consumes the address lists, but an assignment is an
+           expression and answers with its destination.  Save that computed
+           address after both operands have been prepared; this also means a
+           computed lhs such as *f() is evaluated only once. */
+        addToInsnList(KITA+12);
+        addToInsnList(macro + mcPUSH);
         genOneOp();
         size = size - 1;
         formAndAlign(KVTM+I13 + getValueOrAllocSymtab(-size));
@@ -5176,6 +5213,24 @@ void genCopy()
         form3Insn(KUTC+I12 + size, KATX+I13,
                   KVLM+I13 + work);
         usedRegs = usedRegs | BitRange(12,14);
+
+        /* Reuse the old lhs descriptor for the result.  WTC SP retrieves the
+           saved destination and setAddrTo appends the consuming VTM, so even
+           a discarded result cannot leave a modifier for the next statement. */
+        insnList = lhsIns;
+        insnList->head = NULL;
+        insnList->tail = NULL;
+        insnList->typ = exprToGen->vt.typ;
+        insnList->regsused = Bits();
+        insnList->ilm = ilLVAL;
+        insnList->st = stWORD;
+        insnList->addrmd = 16;
+        insnList->payload.ii = 0;
+        insnList->disp = 0;
+        insnList->width = 0;
+        insnList->shift = 0;
+        addToInsnList(KWTC+SP);
+        setAddrTo(14);
     }
 }
 
@@ -5391,12 +5446,6 @@ L7567:
                     break;
                 case opfASSN:
                     genCopy();
-                    if (insnList == NULL)
-                        return;
-                    insnList->typ = exprToGen->vt.typ;
-                    insnList->regsused = insnList->regsused | Bits(0);
-                    insnList->ilm = ilRVAL;
-                    insnList->st = stWORD;
                     return;
                 case opfAND:
                     genBoolAnd();
@@ -6150,8 +6199,9 @@ struct parseTypeRef {
     caserec cases;
     int64_t numBits, l3int22z, span, rangeCnt, curDim;
     int64_t nextEnum, enumName, enumBucket;
+    int64_t tagName, tagNameBucket;
     bool hasExplicit;
-    IdentRecPtr curEnum, curField;
+    IdentRecPtr curEnum, curField, tagRec;
     TPtr arrayType{}, nestedType{}, tempType{}, curType{};
     rangeList ranges;
     rangeRec curRange;
@@ -6613,6 +6663,55 @@ parseRecordDecl::parseRecordDecl(TPtr & rectype, bool isOuterDecl_, bool isUnion
 
     super.push_back(this);
 
+    auto addFieldDecls = [&](TPtr baseTy, bool packedFlag,
+                             bool forwardRef) {
+        bool more;
+        do {
+            Declarator d = parseOneDeclarator(baseTy, packedFlag, forwardRef);
+            if (SY == COLON) {
+                isPacked = true;
+                bool fieldIsInt = isIntTyp(d.type);
+                if (not fieldIsInt)
+                    error(62); /* errIntegerNeeded */
+                inSymbol();
+                if (SY != INTCONST) {
+                    error(errNumberTooLarge);
+                } else {
+                    int64_t fieldWidth = curToken.ii;
+                    inSymbol();
+                    if (fieldIsInt)
+                        d.type = mkIntScl(fieldWidth);
+                }
+            }
+            if (d.name) {
+                if (isUnion)
+                    cases = cases1;
+                if (d.foundRec)
+                    error(errIdentAlreadyDefined);
+                curEnum = besm6_alloc_record<IdentRec>(
+                    offsetof(IdentRec, szField));
+                curEnum->id = d.name;
+                curEnum->pck.nidx = ord(fieldHash[d.bucket]);
+                curEnum->pck.cl = FIELDID;
+                curEnum->uptype() = curType;
+                curEnum->fpk.pckfield = isPacked;
+                fieldHash[d.bucket] = curEnum;
+                if (curType.rep()->fields == NULL)
+                    curType.rep()->fields = curEnum;
+                else
+                    l3idr31z->list() = curEnum;
+                l3idr31z = curEnum;
+                packOneField(curEnum, d.type);
+                if (isUnion and unionMemberBigger(cases2, cases, isPacked))
+                    cases2 = cases;
+            }
+            more = SY == COMMA;
+            if (more)
+                inSymbol();
+        } while (more);
+        checkSymAndRead(SEMICOLON);
+    };
+
     if (SY != BEGINSY)
         requiredSymErr(BEGINSY);
     // lookup2 (not just lookupMode) must carry lookField through
@@ -6643,42 +6742,123 @@ parseRecordDecl::parseRecordDecl(TPtr & rectype, bool isOuterDecl_, bool isUnion
                 cases = cases1;
             lookupMode = lookField;
             inSymbol();                 // consume 'struct'/'union'
-            parseRecordDecl(curType, false, nestedIsUnion);   // consumes { ... }
-            if (isUnion and unionMemberBigger(cases2, cases, isPacked))
-                cases2 = cases;
-            if (SY == SEMICOLON) {
-                lookupMode = lookField;
-                inSymbol();
+            if (SY == BEGINSY) {
+                parseTypeRef::caserec outerCases = cases;
+                IdentRecPtr outerLast = curType.rep()->fields;
+                if (outerLast)
+                    while (outerLast->list())
+                        outerLast = outerLast->list();
+                bool outerPacked = isPacked;
+                bool outerLsb = parseTypeRef::super.back()->lsbOrder;
+                parseRecordDecl(curType, false, nestedIsUnion);
+                if (SY == IDENT) {
+                    /* `union { ... } field`: the recursive parse initially
+                       used the outer record to preserve anonymous-member
+                       promotion.  A following declarator makes the body a
+                       standalone member type, so detach and rebase its tail. */
+                    TPtr nestedType{};
+                    nestedType.setRep(besm6_alloc_record<Types>(
+                        offsetof(Types, szStruct)));
+                    nestedType.rep()->variants.setRep(NULL);
+                    nestedType.rep()->fields = outerLast
+                        ? outerLast->list() : curType.rep()->fields;
+                    nestedType.rep()->flag = nestedIsUnion;
+                    nestedType.rep()->lsbord =
+                        parseTypeRef::super.back()->lsbOrder;
+                    nestedType.p.psize = cases.size - outerCases.size;
+                    nestedType.p.bits = 48;
+                    nestedType.p.pk = kindStruct;
+                    if (outerLast)
+                        outerLast->list() = NULL;
+                    else
+                        curType.rep()->fields = NULL;
+                    IdentRecPtr innerField = nestedType.rep()->fields;
+                    while (innerField) {
+                        innerField->pck.offset -= outerCases.size;
+                        innerField->uptype() = nestedType;
+                        innerField = innerField->list();
+                    }
+                    l3idr31z = outerLast;
+                    cases = outerCases;
+                    isPacked = outerPacked;
+                    parseTypeRef::super.back()->lsbOrder = outerLsb;
+                    addFieldDecls(nestedType, false, false);
+                } else if (isUnion and
+                           unionMemberBigger(cases2, cases, isPacked)) {
+                    cases2 = cases;
+                }
+                if (SY == SEMICOLON) {
+                    lookupMode = lookField;
+                    inSymbol();
+                }
+            } else {
+                TPtr nestedType{};
+                if (SY != IDENT) {
+                    error(errNoIdent);
+                    nestedType = IntegerType;
+                } else {
+                    int64_t nestedName = curIdent;
+                    int64_t nestedBucket = bucket;
+                    IdentRecPtr nestedTag = findTag(nestedName, nestedBucket);
+                    inSymbol();
+                    if (SY == BEGINSY) {
+                        TPtr outerType = curType;
+                        parseTypeRef::caserec outerCases = cases;
+                        IdentRecPtr outerLast = curType.rep()->fields;
+                        if (outerLast)
+                            while (outerLast->list())
+                                outerLast = outerLast->list();
+                        bool outerPacked = isPacked;
+                        bool outerLsb = parseTypeRef::super.back()->lsbOrder;
+                        curType.setRep(besm6_alloc_record<Types>(
+                            offsetof(Types, szStruct)));
+                        curType.rep()->variants.setRep(NULL);
+                        curType.rep()->fields = NULL;
+                        curType.rep()->flag = nestedIsUnion;
+                        curType.rep()->lsbord = false;
+                        curType.p.psize = 0;
+                        curType.p.bits = 48;
+                        curType.p.pk = kindStruct;
+                        if (nestedTag and
+                            nestedTag->pck.offset == curFrameRegTemplate)
+                            error(errIdentAlreadyDefined);
+                        nestedTag = addTag(nestedName, nestedBucket,
+                            nestedIsUnion ? UNIONSY : STRUCTSY, curType);
+                        typ121z = curType;
+                        cases.size = 0;
+                        cases.count = 0;
+                        isPacked = false;
+                        parseTypeRef::super.back()->lsbOrder = false;
+                        parseRecordDecl(curType, true, nestedIsUnion);
+                        nestedTag->typ = curType;
+                        nestedType = curType;
+                        curType = outerType;
+                        typ121z = curType;
+                        cases = outerCases;
+                        l3idr31z = outerLast;
+                        isPacked = outerPacked;
+                        parseTypeRef::super.back()->lsbOrder = outerLsb;
+                    } else if (nestedTag and nestedTag->value() ==
+                               (nestedIsUnion ? UNIONSY : STRUCTSY)) {
+                        nestedType = nestedTag->typ;
+                    } else {
+                        error(errNotAType);
+                        nestedType = IntegerType;
+                    }
+                }
+                addFieldDecls(nestedType, false, false);
             }
         } else {
-            parseGroupedDecls(skipTarget | Bits(UNIONSY, STRUCTSY, ENDSY),
-                [&](Declarator & d) {
-                    // In a union each declarator is a separate member starting
-                    // at the union base.
-                    if (isUnion)
-                        cases = cases1;
-                    // lookField never sets isDefined (see Declarator);
-                    // foundRec != NULL is the correct "already a field of this
-                    // record" signal here.
-                    if (d.foundRec)
-                        error(errIdentAlreadyDefined);
-                    curEnum = besm6_alloc_record<IdentRec>(
-                        offsetof(IdentRec, szField));
-                    curEnum->id = d.name;
-                    curEnum->pck.nidx = ord(fieldHash[d.bucket]);
-                    curEnum->pck.cl = FIELDID;
-                    curEnum->uptype() = curType;
-                    curEnum->fpk.pckfield = isPacked;
-                    fieldHash[d.bucket] = curEnum;
-                    if (curType.rep()->fields == NULL)
-                        curType.rep()->fields = curEnum;
-                    else
-                        l3idr31z->list() = curEnum;
-                    l3idr31z = curEnum;
-                    packOneField(curEnum, d.type);
-                    if (isUnion and unionMemberBigger(cases2, cases, isPacked))
-                        cases2 = cases;
-                }, true);
+            TPtr baseTy{};
+            bool packedFlag, forwardRef;
+            {
+                parseTypeRef typeParser(baseTy,
+                    skipTarget | Bits(UNIONSY, STRUCTSY, ENDSY, COMMA) |
+                    Bits(SEMICOLON));
+                packedFlag = typeParser.isPacked;
+                forwardRef = typeParser.isForwardRef;
+            }
+            addFieldDecls(baseTy, packedFlag, forwardRef);
         }
         lookupMode = lookField;
     }
@@ -6721,15 +6901,36 @@ L12247:
         markTypeSym();
     if (SY == ENUMSY) {
         inSymbol();
-        checkSymAndRead(BEGINSY);
-        span = 0;
-        nextEnum = 0;
-        hasExplicit = false;
-        lookupMode = lookDef;
-        curField = NULL;
-        curType.setRep(
-            besm6_alloc_record<Types>(offsetof(Types, szScalar)));
-        while (SY == IDENT) {
+        tagName = 0;
+        tagRec = NULL;
+        if (SY == IDENT) {
+            tagName = curIdent;
+            tagNameBucket = bucket;
+            tagRec = findTag(tagName, tagNameBucket);
+            inSymbol();
+        }
+        if (SY != BEGINSY) {
+            if (tagRec and tagRec->value() == ENUMSY)
+                curType = tagRec->typ;
+            else {
+                error(errNotAType);
+                curType = IntegerType;
+            }
+        } else {
+          span = 0;
+          nextEnum = 0;
+          hasExplicit = false;
+          lookupMode = lookDef;
+          curField = NULL;
+          curType.setRep(
+              besm6_alloc_record<Types>(offsetof(Types, szScalar)));
+          if (tagName) {
+              if (tagRec and tagRec->pck.offset == curFrameRegTemplate)
+                  error(errIdentAlreadyDefined);
+              tagRec = addTag(tagName, tagNameBucket, ENUMSY, curType);
+          }
+          checkSymAndRead(BEGINSY);
+          while (SY == IDENT) {
             if (isDefined || curIdent == toText("STDIN") || curIdent == toText("STDOUT"))
                 error(errIdentAlreadyDefined);
             enumName = curIdent;
@@ -6778,12 +6979,12 @@ L12247:
                 if (SY != ENDSY)
                     requiredSymErr(ENDSY);
             }
-        }
-        checkSymAndRead(ENDSY);
-        if (curField == NULL) {
+          }
+          checkSymAndRead(ENDSY);
+          if (curField == NULL) {
             curType = BooleanType;
             error(errNoIdent);
-        } else {
+          } else {
             curType.rep()->numen = span;
             // start = -1 suppresses the name table (the value then prints as
             // an integer): explicit values can be sparse or negative,
@@ -6800,6 +7001,9 @@ L12247:
                 curEnum->typ = curType;
                 curEnum = curEnum->list();
             }
+          }
+          if (tagName)
+              tagRec->typ = curType;
         }
     } else
     if (charClass == MUL) {
@@ -6883,26 +7087,54 @@ L12366:             error(errNotAType);
             // size = max member); the only difference from a struct is the
             // layout mode passed to parseRecordDecl.
             bool typeIsUnion = (SY == UNIONSY);
-            curType.setRep(
-                besm6_alloc_record<Types>(offsetof(Types, szStruct)));
-            curType.rep()->variants.setRep(NULL);
-            curType.rep()->fields = NULL;
-            curType.rep()->flag = false;
-            curType.rep()->lsbord = lsbOrder;
-            curType.p.psize = 0;
-            curType.p.bits = 48;
-            curType.p.pk = kindStruct;
-            // Captured after curType's word is fully set (psize/bits/pk),
-            // not right after setRep(): typ121z is compared word-for-word
-            // (TPtr::operator==) against each field's uptype() in
-            // inSymbol's lookField case, so a premature snapshot here
-            // would silently defeat every "already a field of this
-            // record" duplicate check.
-            typ121z = curType;
-            cases.size = 0;
-            cases.count = 0;
             inSymbol();
-            parseRecordDecl(curType, true, typeIsUnion);
+            tagName = 0;
+            tagRec = NULL;
+            if (SY == IDENT) {
+                tagName = curIdent;
+                tagNameBucket = bucket;
+                tagRec = findTag(tagName, tagNameBucket);
+                inSymbol();
+            }
+            if (SY != BEGINSY) {
+                if (tagRec and tagRec->value() ==
+                    (typeIsUnion ? UNIONSY : STRUCTSY))
+                    curType = tagRec->typ;
+                else {
+                    error(errNotAType);
+                    curType = IntegerType;
+                }
+            } else {
+                curType.setRep(
+                    besm6_alloc_record<Types>(offsetof(Types, szStruct)));
+                curType.rep()->variants.setRep(NULL);
+                curType.rep()->fields = NULL;
+                curType.rep()->flag = typeIsUnion;
+                curType.rep()->lsbord = lsbOrder;
+                curType.p.psize = 0;
+                curType.p.bits = 48;
+                curType.p.pk = kindStruct;
+                if (tagName) {
+                    if (tagRec and
+                        tagRec->pck.offset == curFrameRegTemplate)
+                        error(errIdentAlreadyDefined);
+                    tagRec = addTag(tagName, tagNameBucket,
+                                    typeIsUnion ? UNIONSY : STRUCTSY,
+                                    curType);
+                }
+                // Captured after curType's word is fully set (psize/bits/pk),
+                // not right after setRep(): typ121z is compared word-for-word
+                // (TPtr::operator==) against each field's uptype() in
+                // inSymbol's lookField case, so a premature snapshot here
+                // would silently defeat every "already a field of this
+                // record" duplicate check.
+                typ121z = curType;
+                cases.size = 0;
+                cases.count = 0;
+                parseRecordDecl(curType, true, typeIsUnion);
+                if (tagName)
+                    tagRec->typ = curType;
+            }
         } else {
             error(errNotAType);
         }
@@ -9968,7 +10200,7 @@ programme::programme(int64_t & l2arg1z, IdentRecPtr const l2idr2z_, bool bodyBlo
     // so it's visible both in the loop body and in the do-while's own
     // trailing condition below, whose scope excludes the body's locals.
     int64_t declStartSys = Bits(TYPESY, PACKEDSY, STRUCTSY) |
-                           Bits(ENUMSY, EXTERNSY, STATICSY);
+                           Bits(UNIONSY, ENUMSY, EXTERNSY, STATICSY);
     do {
         if (SY == CONSTSY) {
             /* C-style: one explicit type and a comma-separated declarator
@@ -9978,7 +10210,8 @@ programme::programme(int64_t & l2arg1z, IdentRecPtr const l2idr2z_, bool bodyBlo
             lookup2 = lookupMode = lookUse;
             inSymbol();
             markTypeSym();
-            if (not has(Bits(TYPESY, PACKEDSY, STRUCTSY, ENUMSY), SY)) {
+            if (not has(Bits(TYPESY, PACKEDSY, STRUCTSY, UNIONSY) |
+                        Bits(ENUMSY), SY)) {
                 error(errNotAType);
                 skip(skipToSet | Bits(SEMICOLON));
                 if (SY == SEMICOLON)
@@ -10123,7 +10356,8 @@ programme::programme(int64_t & l2arg1z, IdentRecPtr const l2idr2z_, bool bodyBlo
         if (staticDecl) {
             inSymbol();
             markTypeSym();
-            if (not has(Bits(TYPESY, PACKEDSY, STRUCTSY) | Bits(ENUMSY), SY)) {
+            if (not has(Bits(TYPESY, PACKEDSY, STRUCTSY, UNIONSY) |
+                        Bits(ENUMSY), SY)) {
                 error(errBadSymbol);
                 skip(skipToSet | Bits(SEMICOLON));
                 if (SY == SEMICOLON)
@@ -10136,7 +10370,8 @@ programme::programme(int64_t & l2arg1z, IdentRecPtr const l2idr2z_, bool bodyBlo
         if (externDecl) {
             inSymbol();
             markTypeSym();
-            if (not has(Bits(TYPESY, PACKEDSY, STRUCTSY) | Bits(ENUMSY), SY)) {
+            if (not has(Bits(TYPESY, PACKEDSY, STRUCTSY, UNIONSY) |
+                        Bits(ENUMSY), SY)) {
                 error(errBadSymbol);
                 skip(skipToSet | Bits(SEMICOLON));
                 if (SY == SEMICOLON)

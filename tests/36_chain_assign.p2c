@@ -1,19 +1,81 @@
 /*=k9,l0*/
 //
-int a, b, c, d;
+typedef struct { int p, q, r, s, t; } five;
+typedef five *fiveptr;
+
+int x, y, z, w;
+five left, middle, right;
+fiveptr pleft, pmiddle, pright;
+int acalls, bcalls;
+
+five *a() {
+    acalls  =  acalls + 1;
+    return &left;
+}
+
+five *b() {
+    bcalls  =  bcalls + 1;
+    return &middle;
+}
+
 void main(int argc, char **argv) {
-    c = 42;
-    a = b = c;
-    printf("two %d %d %d\n", a, b, c);
+    z = 42;
+    x = y = z;
+    printf("two %d %d %d\n", x, y, z);
 
-    d = 7;
-    a = b = c = d;
-    printf("four %d %d %d %d\n", a, b, c, d);
+    w = 7;
+    x = y = z = w;
+    printf("four %d %d %d %d\n", x, y, z, w);
 
-    a = 0;
-    b = (a = 5) + 1;
-    printf("embed %d %d\n", a, b);
+    x = 0;
+    y = (x = 5) + 1;
+    printf("embed %d %d\n", x, y);
 
-    a = b = 100;
-    printf("reuse %d %d\n", a, b);
+    x = y = 100;
+    printf("reuse %d %d\n", x, y);
+
+    right.p = 11;
+    right.q = 12;
+    right.r = 13;
+    right.s = 14;
+    right.t = 15;
+    left = middle = right;
+    printf("struct %d %d %d %d %d / %d %d %d %d %d\n",
+        left.p, left.q, left.r, left.s, left.t,
+        middle.p, middle.q, middle.r, middle.s, middle.t);
+
+    pleft = &left;
+    pmiddle = &middle;
+    pright = &right;
+    right.p = 21;
+    right.q = 22;
+    right.r = 23;
+    right.s = 24;
+    right.t = 25;
+    *pleft = *pmiddle = *pright;
+    printf("pointer %d %d %d %d %d / %d %d %d %d %d\n",
+        left.p, left.q, left.r, left.s, left.t,
+        middle.p, middle.q, middle.r, middle.s, middle.t);
+
+    right.p = 31;
+    right.q = 32;
+    right.r = 33;
+    right.s = 34;
+    right.t = 35;
+    acalls = 0;
+    bcalls = 0;
+    *a() = *b() = right;
+    printf("calls %d %d / %d %d %d %d %d / %d %d %d %d %d\n",
+        acalls, bcalls,
+        left.p, left.q, left.r, left.s, left.t,
+        middle.p, middle.q, middle.r, middle.s, middle.t);
+
+    middle.p = 41;
+    middle.q = 42;
+    middle.r = 43;
+    middle.s = 44;
+    middle.t = 45;
+    x = (left = middle).s;
+    printf("field %d / %d %d %d %d %d\n",
+        x, left.p, left.q, left.r, left.s, left.t);
 }
