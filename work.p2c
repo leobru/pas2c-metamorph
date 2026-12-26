@@ -733,6 +733,7 @@ void rollup(int addr) assembler;
 int heaptop() assembler;
 void settop(int top) assembler;
 int talloc(int words) assembler;
+void *zalloc(int words) assembler;
 typedef ifcb *pfcb;
 // An external has no body to name its parameters from, so these leave the
 // declarators abstract -- the types alone are what the call sites check.
@@ -826,12 +827,11 @@ irptr addTag(int name, int bucket, int tagKind, tptr typ) {
 irptr tag;
 int tagBkt;
     tagBkt  =  127 - bucket;
-    tag = malloc(offsetof(identrec, szIdent));
+    tag = zalloc(offsetof(identrec, szIdent));
     { register identrec *ir = tag;
         ir->pck.next  =  symHash[tagBkt];
         ir->id  =  name;
         ir->typ  =  typ;
-        ir->list  =  NULL;
         ir->value  =  tagKind;
     }
     tag->pck.p.offset  =  curFrameRegTemplate;
@@ -1239,16 +1239,15 @@ inptr icand;
             return res;
         icand = icand->inext;
     }
-    res.rep = malloc(offsetof(types, szScalar));
+    res.rep = zalloc(offsetof(types, szScalar));
     { register types *ty = (res.rep);
         ty->start = -1;
-        ty->enums = NULL;
         ty->numen = 1 << bitWid;
     }
     res.p.psize  =  1;
     res.p.bits  =  bitWid;
     res.p.pk  =  kindScalar;
-    icand = malloc(sizeof(internrec));
+    icand = zalloc(sizeof(internrec));
     icand->ityp = res;
     icand->inext = internHead;
     internHead = icand;
@@ -2000,7 +1999,7 @@ inptr icand;
         curVal.i  =  curVal.i & [7:47] | E48;
         perwordVal  =  KMUL+ getFCSToffset();
     }
-    arrayType.rep = malloc(offsetof(types, szArray));
+    arrayType.rep = zalloc(offsetof(types, szArray));
     { register types *ty = (arrayType.rep);
         ty->asize  =  asize;
         ty->base  =  elementType;
@@ -2010,7 +2009,7 @@ inptr icand;
     arrayType.p.bits  =  bitsVal;
     arrayType.p.pad  =  pcksizeVal;
     arrayType.p.pk  =  kindArray;
-    icand  =  malloc(sizeof(internrec));
+    icand  =  zalloc(sizeof(internrec));
     icand->ityp  =  arrayType;
     icand->inext  =  internHead;
     internHead  =  icand;
@@ -2152,7 +2151,7 @@ int i;
    out 0 and getPtrType can compact-encode a pointer to this type. */
 tptr mkRoutineTyp(tptr result, sigptr params, int flags) {
 tptr resultTyp;
-    resultTyp.rep = malloc(offsetof(types, szRtype));
+    resultTyp.rep = zalloc(offsetof(types, szRtype));
     { register types *ty = (resultTyp.rep);
         ty->rresult  =  result;
         ty->rparams  =  params;
@@ -2181,12 +2180,11 @@ tptr makeRoutineType(irptr routine) {
    frame, so its offset is 0 and nothing reads it. */
 sigptr mkEllipsisSig(int offset) {
 sigptr res;
-    res = malloc(sizeof(sigrec));
+    res = zalloc(sizeof(sigrec));
     { register sigrec *sg = res;
         sg->s1.p.pclass  =  VARID;
         sg->s1.p.poffset  =  offset;
         sg->ptyp  =  voidPtr;
-        sg->next  =  NULL;
     }
     return res;
 } /* mkEllipsisSig */
@@ -2203,7 +2201,7 @@ int leftAlign(int val) {
 void regResWord(int keyword) {
     kword *kw;
     besm(0100000 : keyword, 0170000 : hashMul, 0110000 : 0177, 0000000 : curVal.i);
-    kw = malloc(sizeof(kword));
+    kw = zalloc(sizeof(kword));
     { register kword *kwp = kw;
         kwp->w  =  keyword;
         kwp->sym  =  SY;
@@ -2227,16 +2225,14 @@ irptr idRec;
     toAlloc  =  30U | [24,27,28,29];
     aligned  =  leftAlign(curIdent);
     if ((curIdent == t'STDIN') || (curIdent == t'STDOUT')) {
-        idRec = malloc(offsetof(identrec, szIdent));
+        idRec = zalloc(offsetof(identrec, szIdent));
         { register identrec *ir = idRec;
             ir->id  =  curIdent;
-            ir->pck.p.offset  =  0;
             /* An FCB is 30 words; int[30] gives it the same shape as an
                ordinary array formal (fgetc(int fcb[30])), so it decays to
                a pointer at any call site instead of needing an explicit &. */
             ir->typ  =  makeArrayType(30, intType, false);
             ir->pck.p.cl  =  VARID;
-            ir->list  =  NULL;
         }
         curVal.i  =  aligned;
         idRec->value  =  allocExtSymbol(toAlloc);
@@ -2256,7 +2252,7 @@ irptr idRec;
             curExternFile  =  curExternFile->next;
         }
     }
-    curExternFile = malloc(sizeof(extFileRec));
+    curExternFile = zalloc(sizeof(extFileRec));
     { register extfilerec *efp = curExternFile;
         efp->id  =  curIdent;
         efp->next  =  externFileList;
@@ -2373,7 +2369,7 @@ L1:     return true;
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 eptr mkExpr(operator oper, tptr resTyp, eptr e1, eptr e2) {
     eptr n;
-    n = malloc(sizeof(expr));
+    n = zalloc(sizeof(expr));
     { register expr *ex = n;
         ex->typ = resTyp;
         ex->op = oper;
@@ -2386,7 +2382,7 @@ eptr mkExpr(operator oper, tptr resTyp, eptr e1, eptr e2) {
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 eptr mkIntLit(int val) {
     eptr n;
-    n = malloc(sizeof(expr));
+    n = zalloc(sizeof(expr));
     { register expr *ex = n;
         ex->typ = intType;
         ex->op = GETENUM;
@@ -2501,7 +2497,7 @@ tptr t;
     }
     /* Fallback: heap-allocated pointer descriptor, for bases the compact
        form cannot carry, i.e. pointer depth overflowing the pad field. */
-    t.rep = malloc(offsetof(types, szPtr));
+    t.rep = zalloc(offsetof(types, szPtr));
     t.rep->base = toType;
     t.p.psize = 1;
     t.p.bits = 15;
@@ -2968,11 +2964,9 @@ int findLabel() {
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 void addJumpInsn(int opcode) {
     if (!findLabel()) {
-        l4inl7z = malloc(sizeof(oneinsn));
+        l4inl7z = zalloc(sizeof(oneinsn));
         l4inl7z->next  =  l4inl6z;
         l4inl7z->mode  =  curInsn;
-        l4inl7z->code  =  0;
-        l4inl7z->offset  =  0;
         l4inl6z  =  l4inl7z;
     }
     addInsnToBuf(macro + opcode + (int)l4inl7z);
@@ -3253,12 +3247,9 @@ void processInsn() {
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 void addToInsnList(int insn) {
 oiptr elt;
-    elt = malloc(sizeof(oneinsn));
+    elt = zalloc(sizeof(oneinsn));
     { register oneinsn *oi = elt;
-        oi->next  =  NULL;
-        oi->mode  =  0;
         oi->code  =  insn;
-        oi->offset  =  0;
     }
     { register insnltyp *il = insnList;
         if (il->tail == NULL)
@@ -3278,12 +3269,10 @@ void addInsnAndOffset(int insn, int l4arg2z) {
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 void prependToInsnList(int insn) {
 oiptr elt;
-    elt = malloc(sizeof(oneinsn));
+    elt = zalloc(sizeof(oneinsn));
     { register oneinsn *oi = elt;
         oi->next  =  insnList->head;
-        oi->mode  =  0;
         oi->code  =  insn;
-        oi->offset  =  0;
     }
     if (insnList->head == NULL) {
         insnList->tail  =  elt;
@@ -4372,9 +4361,7 @@ sigptr curSig, l5sig19z;
     isFortrn  =  (calleeFl >> (47-21)) & 1;
     isAssembler  =  (calleeFl >> (47-26)) & 1;
     allByRef  =  (calleeFl >> (47-24)) & 1;
-    insnList = malloc(sizeof(insnltyp));
-    insnList->head  =  NULL;
-    insnList->tail  =  NULL;
+    insnList = zalloc(sizeof(insnltyp));
     insnList->typ  =  resTyp;
     /* The display registers the callee names are not the caller's business:
        calleeSaved is put back before the call returns.  Leaving them in
@@ -4594,11 +4581,8 @@ sigptr curSig, l5sig19z;
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 void startInsnList() {
-    insnList = malloc(sizeof(insnltyp));
-    insnList->tail  =  NULL;
-    insnList->head  =  NULL;
+    insnList = zalloc(sizeof(insnltyp));
     insnList->typ  =  exprToGen->typ;
-    insnList->regsused  =  0U;
     insnList->ilm  =  ilCONST;
     insnList->payload  =  exprToGen->num1;
     insnList->addrmd  =  exprToGen->num2;
@@ -5200,12 +5184,9 @@ L10122:         insnList->tail->mode  =  insnMode;
         }
     } else if (DEREF >= curOP) {
         if (curOP == GETVAR) {
-            insnList = malloc(sizeof(insnltyp));
+            insnList = zalloc(sizeof(insnltyp));
             curIdRec  =  exprToGen->id1;
             { register insnltyp *il = insnList;
-                il->tail  =  NULL;
-                il->head  =  NULL;
-                il->regsused  =  0U;
                 il->ilm  =  ilLVAL;
                 /* A static's offset field still names its lexical scope for
                    lookDef/exitScope; its address is based on M6, the module's
@@ -5275,38 +5256,25 @@ L10122:         insnList->tail->mode  =  insnMode;
            trivial (each visit pops exactly one slot) and sidesteps
            BESM-6's lack of true non-popping SP-relative addressing
            for `WTC'. */
-        insnList = malloc(sizeof(insnltyp));
+        insnList = zalloc(sizeof(insnltyp));
         { register insnltyp *il = insnList;
-            il->tail = NULL;
-            il->head = NULL;
             il->typ = exprToGen->typ;
-            il->regsused = [];
             il->ilm = ilLVAL;
             il->st = stWORD;
             il->addrmd = 16;
-            il->payload = 0;
-            il->disp = 0;
-            il->width = 0;
-            il->shift = 0;
         }
         addToInsnList(KWTC + SP);
     } else if (curOP == PROCADDR) {
         /* A function designator: its entry address as a value.  VTM lands
            the address the loader relocates into the instruction in the tag
            register, ITA turns it into an integer word. */
-        insnList = malloc(sizeof(insnltyp));
+        insnList = zalloc(sizeof(insnltyp));
         { register insnltyp *il = insnList;
-            il->tail = NULL;
-            il->head = NULL;
             il->typ = exprToGen->typ;
             il->regsused = E48;
             il->ilm = ilRVAL;
             il->st = stWORD;
             il->addrmd = 18;
-            il->payload = 0;
-            il->disp = 0;
-            il->width = 0;
-            il->shift = 0;
         }
         addToInsnList(allocGlobalObject(exprToGen->id2) + (KVTM+I14));
         addToInsnList(KITA+14);
@@ -5409,15 +5377,12 @@ L10122:         insnList->tail->mode  =  insnMode;
         /* A spilled base has a frame slot to come back from, so it needs no
            liveness test. */
         if (exprToGen->typ.p.psize || has(liveRegs, curVal.i)) {
-            insnList = malloc(sizeof(insnltyp));
+            insnList = zalloc(sizeof(insnltyp));
             { register insnltyp *il = insnList;
                 il->typ  =  exprToGen->expr2->typ;
-                il->head  =  il->tail  =  NULL;
-                il->regsused  =  0U;
                 il->ilm  =  ilLVAL;
                 il->addrmd  =  18;
                 il->payload  =  indexreg[curVal.i];
-                il->disp  =  0;
                 il->st  =  stWORD;
             }
             /* Registers 2..6 hold one pinned base each -- SETREG takes the
@@ -5472,7 +5437,7 @@ int ownTarget;
     case SETREG: {
         { register insnltyp *il = insnList;
             insnCnt  =  insnCount();
-            helpExpr = malloc(sizeof(expr));
+            helpExpr = zalloc(sizeof(expr));
             helpExpr->expr1  =  pinList;
             pinList  =  helpExpr;
             helpExpr->op  =  NOOP;
@@ -5482,7 +5447,6 @@ int ownTarget;
                in typ.p.psize.  genEntry reloads the register from that slot
                after every call that clobbers it, so a spilled entry's
                register is valid throughout the body. */
-            helpExpr->typ.p.psize  =  0;
             switch (il->st) {
             case stWORD:
                 if (insnCnt == 0) {
@@ -5937,11 +5901,10 @@ int packedFlag, noComma, flags;
             noExtentOk  =  false;
             if (sigDecl.typ.p.pk == kindArray)
                 sigDecl.typ  =  getPtrType(sigDecl.typ.rep->base);
-            cur = malloc(sizeof(sigrec));
+            cur = zalloc(sizeof(sigrec));
             { register sigrec *sg = cur;
                 sg->s1.p.pclass  =  VARID;
                 sg->ptyp  =  sigDecl.typ;
-                sg->next  =  NULL;
             }
             if (last == NULL)
                 head  =  cur;
@@ -5984,12 +5947,12 @@ irptr l3idr31z;
 void definePtrType(tptr toType) {
     /* Heap-allocated pointer descriptor (forward-placeholder, patched in
        place when the real pointee type is later defined). */
-    curType.rep = malloc(offsetof(types, szPtr));
+    curType.rep = zalloc(offsetof(types, szPtr));
     curType.rep->base = toType;
     curType.p.psize = 1;
     curType.p.bits = 15;
     curType.p.pk = kindPtr;
-    curEnum = malloc(offsetof(identrec, szBase));
+    curEnum = zalloc(offsetof(identrec, szBase));
     { register identrec *ir = curEnum;
         ir->pck.next  =  typelist;
         ir->id  =  curIdent;
@@ -6152,9 +6115,8 @@ int recIsPacked, recIsLsb, fieldPackedFlag, fieldIsInt, declWidth;
                        named member instead; detach the just-added field tail,
                        rebase it to a standalone type, and install that type as
                        the member below. */
-                    nestedType.rep = malloc(offsetof(types, szStruct));
+                    nestedType.rep = zalloc(offsetof(types, szStruct));
                     { register types *ty = nestedType.rep;
-                        ty->variants.rep  =  NULL;
                         ty->fields  =  outerLast ? outerLast->list
                                                  : curType.rep->fields;
                         ty->flag  =  nestedIsUnion;
@@ -6210,12 +6172,9 @@ int recIsPacked, recIsLsb, fieldPackedFlag, fieldIsInt, declWidth;
                         if (outerLast)
                             while (outerLast->list)
                                 outerLast  =  outerLast->list;
-                        curType.rep = malloc(offsetof(types, szStruct));
+                        curType.rep = zalloc(offsetof(types, szStruct));
                         { register types *ty = curType.rep;
-                            ty->variants.rep  =  NULL;
-                            ty->fields  =  NULL;
                             ty->flag  =  nestedIsUnion;
-                            ty->lsbord  =  false;
                         }
                         curType.p.psize  =  0;
                         curType.p.bits  =  48;
@@ -6286,12 +6245,11 @@ LrecordFields:
                 if (curDeclarator.name) {
                     if (curDeclarator.foundRec)
                         error(errIdentAlreadyDefined);
-                    curEnum = malloc(offsetof(identrec, szField));
+                    curEnum = zalloc(offsetof(identrec, szField));
                     { register identrec *ir = curEnum;
                         ir->id  =  curDeclarator.name;
                         ir->pck.p.next  =  fieldHash[curDeclarator.bucket];
                         ir->pck.p.cl  =  FIELDID;
-                        ir->list  =  NULL;
                         ir->uptype  =  curType;
                         ir->fpk.p.pckfield  =  recIsPacked;
                         ir->typ  =  curDeclarator.typ;
@@ -6386,7 +6344,7 @@ L12247:
           hasExplicit  =  false;
           lookupMode  =  lookDef;
           curField  =  NULL;
-          curType.rep = malloc(offsetof(types, szScalar));
+          curType.rep = zalloc(offsetof(types, szScalar));
           if (tagName) {
               if (tagRec && tagRec->pck.p.offset == curFrameRegTemplate)
                   error(errIdentAlreadyDefined);
@@ -6411,12 +6369,11 @@ L12247:
                     error(62); /* errIntNeeded */
                 hasExplicit  =  true;
             }
-            curEnum = malloc(offsetof(identrec, szIdent));
+            curEnum = zalloc(offsetof(identrec, szIdent));
             { register identrec *ir = curEnum;
                 ir->pck.next  =  symHash[enumBucket];
                 ir->id  =  enumName;
                 ir->typ  =  curType;
-                ir->list  =  NULL;
                 ir->value  =  nextEnum;
             }
             curEnum->pck.p.offset  =  curFrameRegTemplate;
@@ -6564,10 +6521,8 @@ L12366:             error(errNotAType);
                     curType  =  intType;
                 }
             } else {
-                curType.rep = malloc(offsetof(types, szStruct));
+                curType.rep = zalloc(offsetof(types, szStruct));
                 { register types *ty = (curType.rep);
-                    ty->variants.rep  =  NULL;
-                    ty->fields  =  NULL;
                     ty->flag  =  typeIsUnion;
                     ty->lsbord  =  lsbOrder;
                 }
@@ -6801,7 +6756,7 @@ L13462:
         }
         stmtName  =  '  ->  ';
         error(errWrongVarTypeBefore);
-        l4exp1z = malloc(sizeof(expr));
+        l4exp1z = zalloc(sizeof(expr));
         l4exp1z->expr1  =  curExpr;
         l4exp1z->typ  =  l4typ3z;
         curExpr  =  l4exp1z;
@@ -6896,7 +6851,7 @@ tptr routTyp, formType;
         noArgs  =  1 ^ ((routTyp.rep->rflags >> (47-24)) & 1);
         isVarArg  =  (routTyp.rep->rflags >> (47-23)) & 1;
     }
-    callExpr = malloc(sizeof(expr));
+    callExpr = zalloc(sizeof(expr));
     argList  =  callExpr;
     bool48z  =  true;
     { register expr *ex = callExpr;
@@ -6909,7 +6864,6 @@ tptr routTyp, formType;
             ex->op  =  INDCALL;
             ex->expr2  =  callee;
         }
-        ex->expr1  =  NULL;
     }
     if (SY == LPAREN) {
         if (noArgs) {
@@ -6966,10 +6920,8 @@ tptr routTyp, formType;
                         error(40); /*errIncompatibleArgumentTypes*/
                 }
             }
-            curActual = malloc(sizeof(expr));
+            curActual = zalloc(sizeof(expr));
             { register expr *ex = curActual;
-                ex->typ.rep  =  NULL;
-                ex->expr1  =  NULL;
                 ex->expr2  =  curExpr;
             }
             argList->expr1  =  curActual;
@@ -7101,12 +7053,11 @@ int hasFields;
         } else
             switch (hashTravPtr->pck.p.cl) {
             case ENUMID:
-                curExpr = malloc(sizeof(expr));
+                curExpr = zalloc(sizeof(expr));
                 { register expr *ex = curExpr;
                     ex->typ  =  hashTravPtr->typ;
                     ex->op  =  GETENUM;
                     ex->num1  =  hashTravPtr->value;
-                    ex->num2  =  0;
                 }
                 inSymbol();
                 break;
@@ -7177,14 +7128,14 @@ int hasFields;
         }
         break;
     case INTCONST: case REALCONST: case CHARCONST: case STRINGSY:
-        curExpr = malloc(sizeof(expr));
+        curExpr = zalloc(sizeof(expr));
         curExpr->typ = parseLiteral(&curExpr->num1, false);
         curExpr->num2  =  (int)numFormat;
         curExpr->op  =  GETENUM;
         inSymbol();
         break;
     case LBRACK: {
-        curExpr = malloc(sizeof(expr));
+        curExpr = zalloc(sizeof(expr));
         inSymbol();
         l4var8z  =  curExpr;
         l4var1z  =  0U;
@@ -7613,13 +7564,12 @@ int jb8888[6];
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 void setStrLab(int id) {
-    strLabPtr = malloc(sizeof(strLabel));
+    strLabPtr = zalloc(sizeof(strLabel));
     padToLeft();
     disableNorm();
     { register strLabel *slp = strLabPtr;
         slp->next  =  strLabList;
         slp->ident  =  id;
-        slp->target  =  0;
     }
     strLabList  =  strLabPtr;
 } /* setStrLab */
@@ -7731,12 +7681,11 @@ int claimed, regOk;
         curExpr  =  mkExpr(DEREF, regBase, curExpr, NULL);
         formOperator(SETREG);
         claimed  =  (claimed | (E48 >> curVal.i)) & auxRegs;
-        regIdRec = malloc(offsetof(identrec, szIdent));
+        regIdRec = zalloc(offsetof(identrec, szIdent));
         { register identrec *ir = regIdRec;
             ir->id  =  regDecl.name;
             ir->pck.p.offset  =  curFrameRegTemplate;
             ir->pck.p.cl  =  REGID;
-            ir->pck.p.next  =  NULL;
             ir->typ  =  regDecl.typ;
             /* the pinList entry this name stands for */
             ir->value  =  (int)pinList;
@@ -8630,9 +8579,8 @@ int l3var11z;
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 void regSysProc(int l4arg1z) {
-    curIdRec = malloc(offsetof(identrec, szSys));
+    curIdRec = zalloc(offsetof(identrec, szSys));
     { register identrec *ir = curIdRec;
-        ir->pck.next  =  NULL;
         ir->id  =  l4arg1z;
         ir->typ  =  temptype;
         ir->sysnum  =  sysProcNum;
@@ -8643,38 +8591,34 @@ void regSysProc(int l4arg1z) {
 } /* regSysProc */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-    boolType.rep = malloc(offsetof(types, szScalar));
+    boolType.rep = zalloc(offsetof(types, szScalar));
     { register types *ty = (boolType.rep);
         ty->numen  =  2;
         ty->start  =  -1;
-        ty->enums  =  NULL;
     }
     boolType.p.psize  =  1;
     boolType.p.bits  =  1;
     boolType.p.pk  =  kindScalar;
-    intType.rep = malloc(offsetof(types, szScalar));
+    intType.rep = zalloc(offsetof(types, szScalar));
     { register types *ty = (intType.rep);
         ty->numen  =  100000;
         ty->start  =  -1;
-        ty->enums  =  NULL;
     }
     intType.p.psize  =  1;
     intType.p.bits  =  48;
     intType.p.pk  =  kindScalar;
-    uintType.rep = malloc(offsetof(types, szScalar));
+    uintType.rep = zalloc(offsetof(types, szScalar));
     { register types *ty = (uintType.rep);
         ty->numen  =  100000;
         ty->start  =  -1;
-        ty->enums  =  NULL;
     }
     uintType.p.psize  =  1;
     uintType.p.bits  =  48;
     uintType.p.pk  =  kindScalar;
-    charType.rep = malloc(offsetof(types, szScalar));
+    charType.rep = zalloc(offsetof(types, szScalar));
     { register types *ty = (charType.rep);
         ty->numen  =  256;
         ty->start  =  -1;
-        ty->enums  =  NULL;
     }
     charType.p.psize  =  1;
     charType.p.bits  =  8;
@@ -8688,13 +8632,13 @@ void regSysProc(int l4arg1z) {
     voidType.p.psize  =  1;      // sizeof(void) is 1, as in GNU C
     voidType.p.bits  =  48;
     voidType.p.pk  =  kindVoid;
-    voidPtr.rep = malloc(offsetof(types, szPtr));
+    voidPtr.rep = zalloc(offsetof(types, szPtr));
     voidPtr.rep->base  =  voidType;
     voidPtr.p.psize  =  1;
     voidPtr.p.bits  =  48;
     voidPtr.p.pk  =  kindPtr;
     charPtrType = getPtrType(charType);
-    flatMemType.rep = malloc(offsetof(types, szArray));
+    flatMemType.rep = zalloc(offsetof(types, szArray));
     { register types *ty = (flatMemType.rep);
         ty->base = charType;
         ty->perword = 6;
@@ -8704,14 +8648,10 @@ void regSysProc(int l4arg1z) {
     flatMemType.p.bits = 48;
     flatMemType.p.pad = 8;
     flatMemType.p.pk = kindArray;
-    flatMemVar = malloc(offsetof(identrec, szIdent));
+    flatMemVar = zalloc(offsetof(identrec, szIdent));
     { register identrec *ir = flatMemVar;
-        ir->id = 0;
-        ir->pck.p.offset = 0;
         ir->typ = flatMemType;
         ir->pck.p.cl = VARID;
-        ir->list = NULL;
-        ir->value = 0;
     }
      /* constructing TEXT constants */
     /* The predefined type names are reserved words carrying their type,
@@ -8727,27 +8667,21 @@ void regSysProc(int l4arg1z) {
     symType = charType;  regResWord(t'    CHAR');
     symType = realType;  regResWord(t'   FLOAT');
     symType = voidType;  regResWord(t'    VOID');
-    curIdRec = malloc(offsetof(identrec, szIdent));
+    curIdRec = zalloc(offsetof(identrec, szIdent));
     { register identrec *ir = curIdRec;
-        ir->pck.p.offset  =  0;
         ir->typ  =  intType;
         ir->pck.p.cl  =  VARID;
-        ir->list  =  NULL;
         ir->value  =  7;
     }
-    uVarPtr = malloc(sizeof(identrec));
+    uVarPtr = zalloc(sizeof(identrec));
     { register expr *ex = uVarPtr;
         ex->typ  =  intType;
         ex->op  =  GETVAR;
         ex->id1  =  curIdRec;
     }
-    uProcPtr = malloc(offsetof(identrec, szRoutine));
+    uProcPtr = zalloc(offsetof(identrec, szRoutine));
     { register identrec *ir = uProcPtr;
         ir->typ  =  voidType;
-        ir->list  =  NULL;
-        ir->r1.sig  =  NULL;
-        ir->r2.preDefLink  =  NULL;
-        ir->r1.pos  =  0;
     }
     temptype.rep = NULL;
     sysProcNum  =  0;
@@ -8772,11 +8706,10 @@ void regSysProc(int l4arg1z) {
     inSymbol();
     l3var11z  =  30;
     l3var11z  =  l3var11z & halfWord | [24,27,28,29];
-    programObj = malloc(offsetof(identrec, szRoutine));
+    programObj = zalloc(offsetof(identrec, szRoutine));
     symTabPos  =  074004;
     { register identrec *ir = programObj;
         ir->id  =  t'PASCOMPL';
-        ir->r1.pos  =  0;
         symTab[0]  =  t'PASCOMPL';
     }
     entryPtTable[0]  =  symTab[0];
@@ -8921,12 +8854,11 @@ int noComma, matching, ii, sawEllips;
                 matchTo  =  matchTo->next;
             }
         } else {
-            newSig = malloc(sizeof(sigrec));
+            newSig = zalloc(sizeof(sigrec));
             { register sigrec *sg = newSig;
                 sg->s1.p.pclass  =  VARID;
                 sg->s1.p.poffset  =  l2int18z;
                 sg->ptyp  =  curDeclarator.typ;
-                sg->next  =  NULL;
             }
             if (lastSig == NULL)
                 curIdRec->r1.sig  =  newSig;
@@ -9011,7 +8943,7 @@ int noComma, matching, ii, sawEllips;
 //   sigptr curSig;
 //       curSig  =  curIdRec->r1.sig;
 //       while (curSig) {
-//           np = malloc(offsetof(identrec, szIdent));
+//           np = zalloc(offsetof(identrec, szIdent));
 //           { register identrec *ir = np;
 //               ir->id  =  curSig->pname;
 //               ir->pck.p.offset  =  curFrameRegTemplate;
@@ -9041,15 +8973,13 @@ int ii;
     curSig  =  curIdRec->r1.sig;
     ii  =  0;
     while (ii < formalCnt && curSig) {
-        np = malloc(offsetof(identrec, szIdent));
+        np = zalloc(offsetof(identrec, szIdent));
         { register identrec *ir = np;
             ir->id  =  formalNames[ii];
             ir->pck.p.offset  =  curFrameRegTemplate;
             ir->pck.p.cl  =  curSig->s1.p.pclass;
-            ir->pck.p.next  =  NULL;
             ir->typ  =  curSig->ptyp;
             /* Nothing chains the formals: the signature is the list. */
-            ir->list  =  NULL;
             ir->value  =  curSig->s1.p.poffset;
         }
         /* An unnamed parameter takes its argument slot like any other.  It
@@ -9131,11 +9061,10 @@ void exitScope(int a) {
                 }
                 if (curDeclarator.wasDefined)
                     error(errIdentAlreadyDefined);
-                workidr = malloc(offsetof(identrec, szIdent));
+                workidr = zalloc(offsetof(identrec, szIdent));
                 { register identrec *ir = workidr;
                     ir->pck.next  =  symHash[curDeclarator.bucket];
                     ir->id  =  curDeclarator.name;
-                    ir->list  =  NULL;
                     ir->pck.p.offset  =  curFrameRegTemplate;
                     ir->pck.p.cl  =  ENUMID;
                     ir->typ  =  curDeclarator.typ;
@@ -9201,7 +9130,7 @@ void exitScope(int a) {
                     }
                     typelist = hash(typelist, curIdRec);
                 } else {
-                    curIdRec = malloc(offsetof(identrec, szBase));
+                    curIdRec = zalloc(offsetof(identrec, szBase));
                     { register identrec *ir = curIdRec;
                         ir->id  =  curDeclarator.name;
                         ir->pck.p.offset  =  curFrameRegTemplate;
@@ -9370,13 +9299,12 @@ void exitScope(int a) {
                    lookDef stops its walk at the first record from one. */
                 if (curDeclarator.wasDefined)
                     error(errIdentAlreadyDefined);
-                curIdRec = malloc(offsetof(identrec, szIdent));
+                curIdRec = zalloc(offsetof(identrec, szIdent));
                 { register identrec *ir = curIdRec;
                     ir->id  =  curDeclarator.name;
                     ir->pck.p.offset  =  curFrameRegTemplate;
                     ir->pck.p.next  =  symHash[curDeclarator.bucket];
                     ir->pck.p.cl  =  staticDecl ? STATICID : VARID;
-                    ir->list  =  NULL;
                     ir->typ  =  curDeclarator.typ;
                 }
                 symHash[curDeclarator.bucket]  =  curIdRec;
@@ -9474,7 +9402,7 @@ void exitScope(int a) {
             isDefined  =  curDeclarator.wasDefined;
             hashTravPtr  =  curDeclarator.foundRec;
             if (! isPredefined) {
-                curIdRec = malloc(offsetof(identrec, szRoutine));
+                curIdRec = zalloc(offsetof(identrec, szRoutine));
                 { register identrec *ir = curIdRec;
                     ir->id  =  curIdent;
                     ir->pck.p.offset  =  curFrameRegTemplate;
@@ -9482,12 +9410,7 @@ void exitScope(int a) {
                     ir->typ  =  voidType;
                     symHash[bucket]  =  curIdRec;
                     ir->pck.p.cl  =  ROUTINEID;
-                    ir->list  =  NULL;
-                    ir->value  =  0;
-                    ir->r1.sig  =  NULL;
-                    ir->r2.preDefLink  =  NULL;
                     ir->flags  =  [0:15];
-                    ir->r1.pos  =  0;
                     curFrameRegTemplate += frameRegTemplate;
                     l2int18z  =  l2bool8z ? 8 : 9;
                 }

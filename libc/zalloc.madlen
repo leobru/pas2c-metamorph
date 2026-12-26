@@ -1,0 +1,29 @@
+ ZALLOC:,NAME,
+C===========================================================
+C zalloc(n) - allocate and clear N BESM-6 words.
+C
+C In:  ACC = N
+C Out: ACC = address of the zero-filled block
+C===========================================================
+ C/NW:,SUBP,
+                ,ATI ,14       . M14 := N for C/NW
+                ,ITS ,13       . push N; ACC := caller's return address
+            15  ,ATX ,         . push caller's return address
+            13  ,VJM ,C/NW     . ACC := allocated block
+                ,ATI ,11       . preserve the block address for the result
+            11  ,MTJ ,12       . M12 walks the block
+            15  ,XTA ,-2       . ACC := N
+                ,UZA ,DONE     . zero words need no stores
+                ,X-A ,         . ACC := -N
+                ,ATI ,14
+            14  ,UTM ,1        . M14 := -(N-1), for an N-pass VLM loop
+                ,XTA ,         . zero to store
+ LOOP:      12  ,ATX ,
+            12  ,UTM ,1
+            14  ,VLM ,LOOP
+ DONE:      15  ,WTC ,-1       . restore the caller's M13
+            13  ,VTM ,
+            15  ,UTM ,-2       . discard saved N and return address
+                ,ITA ,11       . result := original block address
+            13  ,UJ  ,
+                ,END ,
