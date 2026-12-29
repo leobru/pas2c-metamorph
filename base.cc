@@ -117,20 +117,23 @@ const int64_t
     mdNoElide = 8,
     insnNoElide = 8 * macro,      /* bit 27 */
     mcJUMP = 2,
+    mcALIAS = 3,
     mcPOP = 4,
     mcPUSH = 5,
-    mcMULTI = 7,
-    mcADDSTK2REG = 8,
-    mcADDACC2REG = 9,
+    mcMULTI = 6,
+    mcADDSTK2REG = 7,
+    mcADDACC2REG = 8,
     /* Adjacent, and in this order: genEntry picks between them with
        'mcACC2ADDR - needPush', argument 1 being on the stack or not. */
-    mcSTK2ADDR = 10,
-    mcACC2ADDR = 11,
-    mcMALLOC = 12,
-    mcMINEL = 15,
-    mcPOP2ADDR = 19,
-    mcCOND2INT = 20,
-    mcPCKSTORE = 22;
+    mcSTK2ADDR = 9,
+    mcACC2ADDR = 10,
+    mcMALLOC = 11,
+    mcREGVAL = 12,
+    mcMINEL = 13,
+    mcPOP2ADDR = 14,
+    mcCOND2INT = 15,
+    mcLABEL = 16,
+    mcPCKSTORE = 17;
 
 const int64_t
     ASN64 = 0360100,
@@ -1132,7 +1135,7 @@ KeyWord * KeyWordHashTabBase[128]; // array [0..127] of @KeyWord;
 Symbol charSymTabBase[256]; // array ['_000'..'_177'] of Symbol;
 IdentRecPtr symHash[128]; // array [0..127] of IdentRecPtr;
 IdentRecPtr fieldHash[128]; //array [0..127] of IdentRecPtr;
-extern int64_t helperNames[31]; // array [1..30] of int64_t;
+extern int64_t helperNames[33]; // array [1..32] of int64_t;
 
 // Zero-based backing storage; symTabPos and stored references remain BESM
 // symbol-table addresses starting at 074000.
@@ -1920,7 +1923,7 @@ int64_t getHelperProc(int64_t l3arg1z)
        helper named twice costs one symbol.  Nothing else reads it, and it has
        to survive the call, so it is this routine's own static; zero-initialised
        is what work.p2c's '0:30' fill says. */
-    static int64_t helperMap[31];
+    static int64_t helperMap[33];
     if (helperMap[l3arg1z] == 0)  {
         curVal.ii = helperNames[l3arg1z];
         helperMap[l3arg1z] = allocExtSymbol(extSymMask);
@@ -3648,7 +3651,7 @@ struct genOneOp {
             l4oi212z = l4oi212z->next;
             if (l4var4z >= 0) {
                 switch (l4var4z) {
-                case 21:
+                case mcLABEL:
                     goto L3556;
                 case 0:
                     addJumpInsn(InsnTemp[UZA]);
@@ -3656,7 +3659,7 @@ struct genOneOp {
                 case 1:
                     addJumpInsn(InsnTemp[U1A]);
                     break;
-                case 2: {
+                case mcJUMP: {
                       tempInsn.ii = curInsn.ii % 4096;
                       curInsn.ii = curInsn.ii / 4096;
                       addJumpInsn(InsnTemp[UJ]);
@@ -3667,7 +3670,7 @@ L3556:
                       else
                           error(206);
                 } break;
-                case 3: {
+                case mcALIAS: {
                       tempInsn.ii = curInsn.ii % 4096;
                       curInsn.ii = curInsn.ii / 4096;
                       l4var213z =  F3413();
@@ -3681,16 +3684,16 @@ L3556:
                       else
                           error(207);
                 } break;
-                case 20:
+                case mcCOND2INT:
                     addInsnToBuf(3*macro + curInsn.ii);
                     break;
-                case 4: {
+                case mcPOP: {
                     if ((insnBuf[insnBufIdx-1].ii & (BitRange(21,23)|BitRange(28,35))) == Bits())
                         insnBuf[insnBufIdx-1].ii = insnBuf[insnBufIdx-1].ii | Bits(35);
                     else
                         addInsnToBuf(KXTA+SP);
                 } break;
-                case 5:
+                case mcPUSH:
                     /*blk*/ {
                     if (l4oi212z) {
                         tempInsn.ii = l4oi212z->code;
@@ -3719,7 +3722,7 @@ L3556:
                 case mcADDACC2REG:
                     add2InsnsToBuf(KATI+14, KMADDJ+I14 + curInsn.ii);
                     break;
-                case 14:
+                case mcREGVAL:
                     add2InsnsToBuf(indexreg[curInsn.ii] + KVTM, KITA + curInsn.ii);
                     break;
                 case mcMINEL: {
@@ -3729,7 +3732,7 @@ L3556:
                     addInsnToBuf(KVTM+I14);
                     add2InsnsToBuf(KXTA+SP, KATX+I14);
                 } break;
-                case 22: {
+                case mcPCKSTORE: {
                     add2InsnsToBuf(KVTM+I14, KXTA+I14);
                       curVal.ii = 040077777;
                       add2InsnsToBuf(allocSymtab(curVal.ii) + (KXTS+SP),
@@ -3958,6 +3961,12 @@ void genSliceExtract()
     insnList->st = stWORD;
 } /* genSliceExtract */
 
+void packedTab(int64_t width)
+{
+    curVal.ii = (width == 24 ? 7 : width) << 24;
+    addToInsnList(allocSymtab(helperNames[21] | curVal.ii) + (KVTM+I11));
+}
+
 void prepLoad()
 {
     const int64_t constRegTemplate = I8;
@@ -4013,8 +4022,13 @@ void prepLoad()
                 } else {
                     isSimple = false;
                 }
-                addToInsnList(getHelperProc(isSimple
-                    ? 20 /* "C/LDAR" */ : 14 /* "C/RR" */));
+                if (isSimple && insnList->width == 8)
+                    helper = 31; /* C/LDB */
+                else {
+                    packedTab(insnList->width);
+                    helper = isSimple ? 20 /* C/LDAR */ : 14 /* C/RR */;
+                }
+                addToInsnList(getHelperProc(helper));
                 insnList->tail->mode = 1;
             }
         } // FALLTHRU
@@ -4176,7 +4190,12 @@ void prepStore()
                 prependToInsnList(InsnTemp[YTA]);
                 prependToInsnList(ASN64 - l4int1z);
             }
-            addToInsnList(getHelperProc(22)); /* "C/STAR" */
+            if (l4bool5z && insnList->width == 8)
+                addToInsnList(getHelperProc(32)); /* C/STB */
+            else {
+                packedTab(insnList->width);
+                addToInsnList(getHelperProc(22)); /* C/STAR */
+            }
             insnList->tail->mode = 1;
         }
     }
@@ -4514,7 +4533,7 @@ L33:        prepLoad();
                         addInsnAndOffset(macro + mcJUMP,
                                          010000 * lhsLab + rhsLab);
                     else
-                        addInsnAndOffset(macro + 3,
+                        addInsnAndOffset(macro + mcALIAS,
                                          010000 * lhsLab + rhsLab);
                 }
             }
@@ -4550,7 +4569,7 @@ L33:        prepLoad();
                    negateCond flipped, so the embedded jumps fire on TRUE.
                    Send the fall-through to elseLab and define payload here,
                    where the then-branch starts. */
-                addInsnAndOffset(macro + 2,
+                addInsnAndOffset(macro + mcJUMP,
                                  elseLab * 010000 + insnList->payload.ii);
             else
                 /* Clear: an AND, whose short-circuit jumps already fire on
@@ -4568,12 +4587,12 @@ L33:        prepLoad();
         curExpr = altExpr->expr1;
         (void) genFullExpr(curExpr);
         prepLoad();
-        addInsnAndOffset(macro + 2, endLab * 010000 + elseLab);
+        addInsnAndOffset(macro + mcJUMP, endLab * 010000 + elseLab);
         thenChain = insnList;
         curExpr = altExpr->expr2;
         (void) genFullExpr(curExpr);
         prepLoad();
-        addInsnAndOffset(macro + 21, endLab);
+        addInsnAndOffset(macro + mcLABEL, endLab);
         condChain->tail->next = thenChain->head;
         condChain->tail = thenChain->tail;
         condChain->tail->next = insnList->head;
@@ -4829,12 +4848,6 @@ void genGetElt()
                     insnCopy.disp = 0;
                     insnCopy.payload.ii = 0;
                     insnCopy.width = insnCopy.typ.p.pad;
-                    curVal.ii = insnCopy.width;
-                    if (curVal.ii == 24)
-                        curVal.ii = 7;
-                    curVal.ii = shl48(curVal.ii, 24);
-                    addToInsnList(allocSymtab(  /* C/00C */
-                        helperNames[21] | curVal.ii)+(KVTM+I11));
                     insnCopy.addrmd = 16;
                     insnCopy.shift = 0;
                     saved->tail->next = insnCopy.head;
@@ -11325,7 +11338,7 @@ L9999:  printf(" IN %ld LINES %ld ERRORS\n", lineCnt-1, totalErrors);
     }
 }
 
-int64_t helperNames[31] = { 0L,
+int64_t helperNames[33] = { 0L,
         toText("C/1     "),
         toText("C/2     "),
         toText("C/3     "),
@@ -11355,4 +11368,6 @@ int64_t helperNames[31] = { 0L,
         toText("P/NN    "),
         toText("C/SHL   "),
         toText("C/SHR   "),
-/*30*/  toText("C/ARGV  ")};
+/*30*/  toText("C/ARGV  "),
+        toText("C/LDB   "),
+        toText("C/STB   ")};

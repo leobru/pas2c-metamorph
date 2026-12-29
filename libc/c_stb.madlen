@@ -1,0 +1,29 @@
+ C/STB:,NAME,
+C Store an 8-bit packed element. ACC = byte index, M14 = word base,
+C M13 = return link. Pop the value from the stack, as C/STAR does.
+C Return the updated word in ACC. Clobbers M10, M11 and M14.
+C The reciprocal multiply gives index / 6 in A and a fraction in Y.
+C The high half of fraction * 48 gives a shift of 8 * (index MOD 6).
+                ,NTR ,3
+            11  ,VTM ,CONST
+             1  ,AOX ,11B
+            11  ,A*X ,
+                ,ATI ,10
+            10  ,J+M ,14
+                ,YTA ,100B
+            11  ,A*X ,1
+                ,ATI ,10
+            15  ,XTA ,
+                ,ASN ,30B      . move low byte to the top of the word
+            10  ,ASN ,100B
+            11  ,XTS ,2        . save positioned byte and load the mask
+            10  ,ASN ,100B
+            14  ,AAX ,         . old byte in its word position
+            15  ,AEX ,         . old byte XOR new byte
+            14  ,AEX ,         . replace just that byte in the word
+            14  ,ATX ,
+            13  ,UJ  ,
+ CONST:         ,LOG ,4002 5252 5252 5253
+                ,LOG ,4000 0000 0000 0060
+                ,LOG ,7760 0000 0000 0000
+                ,END ,

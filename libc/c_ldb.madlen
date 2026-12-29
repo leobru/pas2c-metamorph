@@ -1,0 +1,26 @@
+ C/LDB:,NAME,
+C Load an 8-bit packed element. ACC = byte index, M14 = word base,
+C M13 = return link. Clobbers M10, M11 and M14.
+C The reciprocal multiply gives index / 6 in A and a fraction in Y.
+C Set the low bit of the fraction so it is positive even at index 0.
+C The high half of fraction * (-48) is then -8 * (index MOD 6) - 1.
+C Added to ASN 151B, it selects the right shift 40 - 8 * (index MOD 6).
+                ,NTR ,3
+            11  ,VTM ,CONST
+             1  ,AOX ,11B
+            11  ,A*X ,
+                ,ATI ,10
+            10  ,J+M ,14
+                ,YTA ,100B
+            11  ,AOX ,1        . tagged 1
+            11  ,A*X ,2        . tagged -48
+                ,ATI ,10
+            14  ,XTA ,
+            10  ,ASN ,151B
+            11  ,AAX ,3
+            13  ,UJ  ,
+ CONST:         ,LOG ,4002 5252 5252 5253
+                ,LOG ,4000 0000 0000 0001
+                ,LOG ,4037 7777 7777 7720
+                ,LOG ,377
+                ,END ,

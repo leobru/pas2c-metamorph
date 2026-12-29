@@ -41,20 +41,23 @@ const int macro = 0100000000,
           mdNoElide = 8,
           insnNoElide = 8 * macro,      // bit 27
           mcJUMP = 2,
+          mcALIAS = 3,
           mcPOP = 4,
           mcPUSH = 5,
-          mcMULTI = 7,
-          mcADDSTK2REG = 8,
-          mcADDACC2REG = 9,
+          mcMULTI = 6,
+          mcADDSTK2REG = 7,
+          mcADDACC2REG = 8,
     /* Adjacent, and in this order: genEntry picks between them with
        'mcACC2ADDR - needPush', argument 1 being on the stack or not. */
-          mcSTK2ADDR = 10,
-          mcACC2ADDR = 11,
-          mcMALLOC = 12,
-          mcMINEL = 15,
-          mcPOP2ADDR = 19,
-          mcCOND2INT = 20,
-          mcPCKSTORE = 22;
+          mcSTK2ADDR = 9,
+          mcACC2ADDR = 10,
+          mcMALLOC = 11,
+          mcREGVAL = 12,
+          mcMINEL = 13,
+          mcPOP2ADDR = 14,
+          mcCOND2INT = 15,
+          mcLABEL = 16,
+          mcPCKSTORE = 17;
 //
 // Some locations are only used by runtime, here for reference
 //  ASCII0 =    04000007;
@@ -645,7 +648,7 @@ static symbol charSym[128] = {
     [';']=SEMICOLON, ['[']=LBRACK, [']']=RBRACK, ['=']=BECOMES,
     [':']=COLON, ['!']=EXPROP, ['~']=EXPROP, ['?']=EXPROP };
 static hashArray symHash = NULL:128, fieldHash = NULL:128;
-static int helperNames[31] = { 0,
+static int helperNames[33] = { 0,
         t'C/1     ',
         t'C/2     ',
         t'C/3     ',
@@ -675,7 +678,9 @@ static int helperNames[31] = { 0,
         t'P/NN    ',
         t'C/SHL   ',
         t'C/SHR   ',
-/*30*/  t'C/ARGV  ' };
+/*30*/  t'C/ARGV  ',
+        t'C/LDB   ',
+        t'C/STB   ' };
 //
 /* Backing storage is zero-based; symTabPos and all references stored in the
    compiler's records remain BESM symbol-table addresses starting at 074000. */
@@ -1151,7 +1156,7 @@ int getHelperProc(int l3arg1z) {
 /* The external symbol allocated for each helper, remembered so that a helper
    named twice costs one symbol.  Nothing else reads it, and it has to survive
    the call, so it is this routine's own static. */
-static int helperMap[31] = 0:31;
+static int helperMap[33] = 0:33;
     if (helperMap[l3arg1z] == 0) {
         curVal.i  =  helperNames[l3arg1z];
         helperMap[l3arg1z]  =  allocExtSymbol(extSymMask);
@@ -3100,19 +3105,19 @@ void processInsn() {
             switch (l4var4z) {
             case 0: addJumpInsn(KUZA); break;
             case 1: addJumpInsn(KU1A); break;
-            case 2:
+            case mcJUMP:
                 tempInsn  =  curInsn % 4096U;
                 curInsn /= 4096U;
                 addJumpInsn(KUJ);
                 curInsn  =  tempInsn;
             // FALLTHRU
-            case 21:
+            case mcLABEL:
                 if (findLabel())
                     addInsnToBuf(2*macro+(int)l4inl7z);
                 else
                     error(206);
                 break;
-            case 3:
+            case mcALIAS:
                  tempInsn  =  curInsn % 4096U;
                  curInsn /= 4096U;
                  l4var213z  =   findLabel();
@@ -3165,7 +3170,7 @@ void processInsn() {
             case mcADDACC2REG:
                 add2InsnsToBuf(KATI+14, KMADDJ+I14 + curInsn);
                 break;
-            case 14:
+            case mcREGVAL:
                 add2InsnsToBuf(indexreg[curInsn] + KVTM,
                                KITA + curInsn);
                 break;
@@ -3325,6 +3330,11 @@ int isSimple, sh, wd, ends;
 } /* genSliceExtract */
 //
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+void packedTab(int width) {
+    curVal.i = (width == 24 ? 7 : width) << 24;
+    addToInsnList(allocSymtab(helperNames[21] | curVal.i) + (KVTM+I11));
+}
+
 void prepLoad() {
 const int constRegTemplate = I8;
 int helper, l4int2z, l4int3z;
@@ -3379,8 +3389,13 @@ int isSimple;
                 } else {
                     isSimple  =  false;
                 }
-                addToInsnList(getHelperProc(isSimple
-                    ? 20 /* "C/LDAR" */ : 14 /* "C/RR" */));
+                if (isSimple && il->width == 8)
+                    helper = 31; /* C/LDB */
+                else {
+                    packedTab(il->width);
+                    helper = isSimple ? 20 /* C/LDAR */ : 14 /* C/RR */;
+                }
+                addToInsnList(getHelperProc(helper));
                 il->tail->mode  =  1;
             }
             // FALLTHRU
@@ -3578,7 +3593,12 @@ kind l4var7z;
                 prependToInsnList(KYTA);
                 prependToInsnList(ASN64 - l4int1z);
             }
-            addToInsnList(getHelperProc(22)); /* "C/STAR" */
+            if (l4bool5z && insnList->width == 8)
+                addToInsnList(getHelperProc(32)); /* C/STB */
+            else {
+                packedTab(insnList->width);
+                addToInsnList(getHelperProc(22)); /* C/STAR */
+            }
             insnList->tail->mode  =  1;
         }
     }
@@ -4112,7 +4132,7 @@ int allRegs, oldFVal;
                     addInsnAndOffset(macro + mcJUMP,
                                      (lhsLab << 12) + rhsLab);
                 else
-                    addInsnAndOffset(macro + 3,
+                    addInsnAndOffset(macro + mcALIAS,
                                      (lhsLab << 12) + rhsLab);
             }
         }
@@ -4293,12 +4313,6 @@ int idxOffsets[10];
                     insnCopy.disp  =  0;
                     insnCopy.payload  =  0;
                     insnCopy.width  =  insnCopy.typ.p.pad;
-                    curVal.i  =  insnCopy.width;
-                    if (curVal.i == 24)
-                        curVal.i  =  7;
-                    curVal.i <<= 24;
-                    addToInsnList(allocSymtab(  /* C/00C */
-                        helperNames[21] | curVal.i)+(KVTM+I11));
                     insnCopy.addrmd  =  16;
                     insnCopy.shift  =  0;
                     saved->tail->next  =  insnCopy.head;
@@ -4750,8 +4764,8 @@ void genCondOp() {
  *   macro + 0, label           -> UZA forward jump to label (jump on FALSE)
  *   macro + 1, label           -> U1A forward jump to label (jump on TRUE-side
  *                                 of an inverted/negated condition)
- *   macro + 2, hi*010000 + lo  -> UJ to label `hi` AND define label `lo` here
- *   macro + 21, label          -> define label here (no jump)
+ *   macro + mcJUMP, hi*010000 + lo  -> UJ to label `hi` AND define label `lo` here
+ *   macro + mcLABEL, label          -> define label here (no jump)
  *
  * Labels are simply unique integers drawn from condLabCnt. When genOneOp later
  * processes a macro+0/1/2 entry, addJumpInsn looks up an existing label
@@ -4790,7 +4804,7 @@ insnltyp *condChain, *thenChain;
                flipped, so the embedded jumps fire on TRUE.  Send the
                fall-through to elseLab and define payload here, where the
                then-branch starts, so those jumps land on it. */
-            addInsnAndOffset(macro + 2,
+            addInsnAndOffset(macro + mcJUMP,
                              (elseLab << 12) + insnList->payload);
         else
             /* Clear: an AND, whose short-circuit jumps already fire on
@@ -4811,7 +4825,7 @@ insnltyp *condChain, *thenChain;
 
     /* Build the then-branch sub-chain:
            <then chain> + "UJ endLab; elseLab:"
-       prepLoad materializes the then-value into ACC. The combined macro+2
+       prepLoad materializes the then-value into ACC. The combined macro + mcJUMP
        entry then does two things at commit time: it emits the unconditional
        jump to endLab (so the then-path skips over the else-path), and it
        defines elseLab at the current emit position so the earlier UZA/U1A
@@ -4819,19 +4833,19 @@ insnltyp *condChain, *thenChain;
     curExpr = altExpr->expr1;
     genFullExpr(curExpr);
     prepLoad();
-    addInsnAndOffset(macro + 2, (endLab << 12) + elseLab);
+    addInsnAndOffset(macro + mcJUMP, (endLab << 12) + elseLab);
     thenChain = insnList;
 
     /* Build the else-branch sub-chain:
            <else chain> + "endLab:"
-       prepLoad materializes the else-value into ACC. macro+21 is a pure
+       prepLoad materializes the else-value into ACC. macro + mcLABEL is a pure
        label-definition marker: it requires findLabel to find an existing
-       label record for endLab (the macro+2 above already created it via
+       label record for endLab (the macro + mcJUMP above already created it via
        addJumpInsn) and patches the UJ jump to land here. */
     curExpr = altExpr->expr2;
     genFullExpr(curExpr);
     prepLoad();
-    addInsnAndOffset(macro + 21, endLab);
+    addInsnAndOffset(macro + mcLABEL, endLab);
 
     /* Concatenate the three sub-chains head-to-tail in evaluation order:
        cond -> then -> else. After this, condChain is the single chain
