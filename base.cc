@@ -4949,9 +4949,6 @@ genEntry::genEntry()
     insnList->st = stWORD;      // prepLoad reads st on every ilRVAL list
     if (isFortrn) {
         needPush = isProc;
-        if (checkFortran) {
-            addToInsnList(getHelperProc(25)); /* "P/MF" */
-        }
     } else {
         // The first argument travels in the accumulator and the ones after it
         // are pushed.  An assembler routine reads those off the stack top and
@@ -5147,10 +5144,7 @@ genEntry::genEntry()
     }
     usedRegs = (usedRegs | (calleeFl & ~ calleeSaved)) & BitRange(1,15);
     if (isFortrn) {
-        if (not checkFortran)
-            addToInsnList(KNTR+7);
-        else
-            addToInsnList(getHelperProc(26));    /* "P/FM" */
+        addToInsnList(KNTR+7);
         insnList->tail->mode = 2;
     } /* 7226 */
     // NB: no `else` here -- a non-Fortran function returns
@@ -5279,8 +5273,7 @@ void genComparison()
     if (size != 1) {
         genFullExpr::super.back()->prepMultiWord();
         addInsnAndOffset(KVTM+I11, 1 - size);
-        work = cmpIdx == 4 ? 26 : 23 + (cmpIdx >> 1);
-        addToInsnList(getHelperProc(work)); /* P/EQ */
+        addToInsnList(getHelperProc(cmpIdx == 0 ? 23 /* P/EQ */ : 24 /* P/GE */));
         insnList->ilm = ilRVAL;
         negate = not negate;
     } else if (cmpIdx == 0) {
@@ -11365,8 +11358,8 @@ int64_t helperNames[33] = { 0L,
         toText("C/STAR  "),
         toText("P/EQ    "),
         toText("P/GE    "),
-        toText("P/MF    "),
-        toText("P/FM    "),
+        0,               /* former Fortran bridge slots */
+        0,
         toText("P/NN    "),
         toText("C/SHL   "),
         toText("C/SHR   "),

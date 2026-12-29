@@ -673,8 +673,8 @@ static int helperNames[33] = { 0,
         t'C/STAR  ',
         t'P/EQ    ',
         t'P/GE    ',
-        t'P/MF    ',
-        t'P/FM    ',
+        0,               /* former Fortran bridge slots */
+        0,
         t'P/NN    ',
         t'C/SHL   ',
         t'C/SHR   ',
@@ -4391,9 +4391,6 @@ sigptr curSig, l5sig19z;
     insnList->st  =  stWORD;   /* prepLoad reads st on every ilRVAL list */
     if (isFortrn) {
         needPush  =  isProc;
-        if (checkFortran) {
-            addToInsnList(getHelperProc(25)); /* "P/MF" */
-        }
     } else {
         /* The first argument travels in the accumulator and the ones after it
            are pushed.  An assembler routine reads those off the stack top and
@@ -4586,8 +4583,7 @@ sigptr curSig, l5sig19z;
     }
     usedRegs  =  (usedRegs | (calleeFl & ~calleeSaved)) & [1:15];
     if (isFortrn) {
-        addToInsnList(checkFortran ? getHelperProc(26) /* "P/FM" */
-                                   : KNTR+7);
+        addToInsnList(KNTR+7);
         insnList->tail->mode  =  2;
     }
     if (! isProc) {
@@ -4696,8 +4692,7 @@ int mode, size;
     if (size != 1) {
         prepMultiWord();
         addInsnAndOffset(KVTM+I11, 1 - size);
-        work = cmpIdx == 4 ? 26 : 23 + (cmpIdx >> 1);
-        addToInsnList(getHelperProc(work)); /* P/EQ */
+        addToInsnList(getHelperProc(cmpIdx == 0 ? 23 /* P/EQ */ : 24 /* P/GE */));
         insnList->ilm  =  ilRVAL;
         negate  =  ! negate;
     } else if (cmpIdx == 0) {
