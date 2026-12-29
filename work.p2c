@@ -7781,6 +7781,7 @@ int itemsEnded;
 tptr exprtype;
 int itemSpan;
 int nClauses;
+int span, target;
 word expected;
 int startLine, decoder, endOfStmt;
 word minValue, maxValue;
@@ -7828,18 +7829,14 @@ word minValue, maxValue;
         curClause  =  curSwitch.allClauses;
         nClauses  =  0;
         while (curClause) {
-            if (expected != curClause->value)
-                goto L16140;        /* a gap in the labels: compare them */
-            maxValue  =  expected;
-            ++expected.i;
+            maxValue = curClause->value;
             ++nClauses;
             curClause  =  curClause->next;
-        } /* while 16142 */
-        /* An indexed jump carries a ten-instruction prologue whatever the
-           label count is, so it earns that back from caseTabMin clauses up.
-           Below it, comparing the labels one by one is shorter and needs no
-           range check. */
-        if (nClauses < caseTabMin)
+        }
+        /* Keep tables bounded and require at least half the slots to be cases. */
+        span = maxValue.i - minValue.i + 1;
+        if (nClauses < caseTabMin || span < nClauses ||
+            span > 512 || span > 2 * nClauses)
             goto L16140;
         if (! curSwitch.otherSeen) {
             curSwitch.otherOffset  =  moduleOffset;
@@ -7865,10 +7862,16 @@ word minValue, maxValue;
             decoder = KUJ;
         } else
             decoder = KUZA;
-        while (curSwitch.allClauses) {
-            form1Insn(decoder + curSwitch.allClauses->offset);
-            curSwitch.allClauses  =  curSwitch.allClauses->next;
+        while (span) {
+            target = curSwitch.otherOffset;
+            if (curSwitch.allClauses && expected == curSwitch.allClauses->value) {
+                target = curSwitch.allClauses->offset;
+                curSwitch.allClauses = curSwitch.allClauses->next;
+            }
+            form1Insn(decoder + target);
             decoder = KUZA ^ KUJ ^ decoder;
+            ++expected.i;
+            --span;
         }
         goto L16211;
 L16140:

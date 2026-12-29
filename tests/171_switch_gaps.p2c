@@ -1,0 +1,30 @@
+/*=k9,l0*/
+int withDefault(int n) {
+    switch (n) {
+    case -5: case -4: case -2: case -1: case 0:
+    case 2: case 3: case 5: case 6:
+        return n + 10;
+    default:
+        return 99;
+    }
+    return 98;
+}
+
+int withoutDefault(int n) {
+    switch (n) {
+    case 2: case 3: case 5: case 6: case 7:
+    case 9: case 10: case 12: case 13:
+        return n + 20;
+    }
+    return 88;
+}
+
+void main(int argc, char **argv) {
+    int i;
+    for (i = -6; i <= 7; ++i)
+        printf(" %d", withDefault(i));
+    printf("\n");
+    for (i = 1; i <= 14; ++i)
+        printf(" %d", withoutDefault(i));
+    printf("\n");
+}

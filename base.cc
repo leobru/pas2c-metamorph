@@ -8659,6 +8659,7 @@ void caseStatement()
     TPtr exprtype;
     int64_t itemSpan;
     int64_t nClauses;
+    int64_t span, target;
     Word expected;
     int64_t decoder, endOfStmt;
     Word minValue, maxValue;
@@ -8705,19 +8706,14 @@ void caseStatement()
         curClause = curSwitch.allClauses;
         nClauses = 0;
         while (curClause) {
-            if (expected != curClause->value or
-                exprtype.p.pk != kindScalar)
-                goto L16140;        /* a gap in the labels: compare them */
-            maxValue = expected;
-            expected = i64ToRawInt(rawIntToI64(expected) + 1);
+            maxValue = curClause->value;
             ++nClauses;
             curClause = curClause->next;
-        } /* while 16142 */
-        /* An indexed jump carries a ten-instruction prologue whatever the
-           label count is, so it earns that back from caseTabMin clauses up.
-           Below it, comparing the labels one by one is shorter and needs no
-           range check. */
-        if (nClauses < caseTabMin)
+        }
+        /* Keep tables bounded and require at least half the slots to be cases. */
+        span = rawIntToI64(maxValue) - rawIntToI64(minValue) + 1;
+        if (exprtype.p.pk != kindScalar || nClauses < caseTabMin || span < nClauses ||
+            span > 512 || span > 2 * nClauses)
             goto L16140;
         if (not curSwitch.otherSeen) {
             curSwitch.otherOffset = moduleOffset;
@@ -8741,10 +8737,16 @@ void caseStatement()
             decoder = (int64_t)UJ;
         } else
             decoder = (int64_t)UZA;
-        while (curSwitch.allClauses) {
-            form1Insn(InsnTemp[decoder] + curSwitch.allClauses->offset);
-            curSwitch.allClauses = curSwitch.allClauses->next;
+        while (span) {
+            target = curSwitch.otherOffset;
+            if (curSwitch.allClauses && expected == curSwitch.allClauses->value) {
+                target = curSwitch.allClauses->offset;
+                curSwitch.allClauses = curSwitch.allClauses->next;
+            }
+            form1Insn(InsnTemp[decoder] + target);
             decoder = (int64_t)UZA + (int64_t)UJ - decoder;
+            expected = i64ToRawInt(rawIntToI64(expected) + 1);
+            --span;
         }
         goto L16211;
 L16140:

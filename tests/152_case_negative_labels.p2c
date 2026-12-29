@@ -10,8 +10,7 @@
 // smallest label is odd and negative, which is why both parities are here,
 // and why the spans reach far enough from zero to move the table address.
 //
-// Below that count, and wherever the labels have a gap, the labels are
-// compared one at a time and no base arises.
+// Below that count the labels are compared one at a time and no base arises.
 //
 // Every span is walked from below its smallest label to above its largest,
 // so an arm selected wrongly shows up as a wrong value and not just as a
