@@ -1446,7 +1446,7 @@ void printErrMsg(int64_t errNo)
         if (errNo > 88)
             printErrMsg(86);
         else if (errNo == 20)
-            errNo = (SY == IDENT)*2 + 1;
+            errNo = (SY == IDENT ? 3 : 1);
         else if (errNo == 17) {
             printTextWord(curToken.ii);
             putchar(' ');
@@ -2890,7 +2890,7 @@ L2175:                      error(59); /* errEOLNInStringLiteral */
                             if ('0' <= CH and CH <= '7') {
                                 expLiteral = 0;
                                 for (tokenLen = 0; ; ) {
-                                    expLiteral = 8*expLiteral + CH - '0';
+                                    expLiteral = (expLiteral << 3) + CH - '0';
                                     tokenLen = tokenLen + 1;
                                     if (tokenLen < 3 and
                                         '0' <= PASINPUT and PASINPUT <= '7')
@@ -4032,7 +4032,7 @@ void prepLoad()
         case ilCOND: {
             if (forValue)
                 addInsnAndOffset(macro+mcCOND2INT,
-                                 has(insnList->regsused, 16)*010000 + insnList->payload.ii);
+                                 (has(insnList->regsused, 16) << 12) + insnList->payload.ii);
         } break;
     } /* case */
     insnList->ilm = ilRVAL;
@@ -5597,9 +5597,10 @@ L7567:
                     }
                     tryFlip(true);
                     insnList->tail->mode = 1;
-                    /* The unsigned product takes what the m- mode takes:
-                       the low half of it, with no C/MI fixup. */
-                    addToInsnList(exprToGen->vt.typ == UnsignedType
+                    /* Unsigned and word-to-byte address products use the
+                       low half directly, with no C/MI fixup. */
+                    addToInsnList(exprToGen->vt.typ == UnsignedType ||
+                                  exprToGen->vt.typ == charPtrType
                                   ? KYTA+64 : macro + mcMULTI);
                     break;
                 case opfSHIFT:
@@ -7205,7 +7206,7 @@ void fopenFile(IdentRecPtr fileSym, ExtFileRec * extFileP)
     form1Insn(KITS+14);
     // The only files opened this way are STDIN and STDOUT
     // with known characteristics (1 word, 8 bits).
-    curVal.ii = fileBufSize * 010000000000L + 0100010;
+    curVal.ii = (fileBufSize << 30) + 0100010;
     form1Insn(KXTS+getFCSToffset());
     if (extFileP == NULL) {
         form1Insn(KXTS);
@@ -7303,7 +7304,7 @@ void parseDecls(int64_t l3arg1z)
             if (heapSize == 100)
                 heapSize = 4;
             if (not l3var3z) {
-                form2Insn(KVTM+I14+getValueOrAllocSymtab(heapSize*02000),
+                form2Insn(KVTM+I14+getValueOrAllocSymtab(heapSize << 10),
                           getHelperProc(10 /*"C/GD"*/));
                 padToLeft();
             }
@@ -7353,7 +7354,7 @@ void labCheckAndDefine(bool isDef)
         numLabs[labIdx].offset = moduleOffset;
     } else {
         if (numLabs[labIdx].offset >= 040000) {
-            form1Insn(InsnTemp[UJ] + numLabs[labIdx].offset);
+            form1Insn(jumpType + numLabs[labIdx].offset);
         } else {
             formJump(numLabs[labIdx].offset);
         }
@@ -7392,6 +7393,12 @@ bool isTextArray(TPtr arg)
     return arg.p.pk == kindArray and arg.rep()->base == mkIntScl(6);
 } /* isTextArray */
 
+ExprPtr byteAddr(ExprPtr e, TPtr typ)
+{
+    // The unsigned low product is exact for a 15-bit word address.
+    return mkExpr(IMULOP, typ, mkRef(e, IntegerType), mkIntLit(6));
+}
+
 /* An array used as a value is the address of its first element, as in C.
    Anything else comes back as it stands, so a call site may apply this
    unconditionally.  The shapes are the ones the '&' arm builds for '&a[0]':
@@ -7408,8 +7415,7 @@ ExprPtr decayArray(ExprPtr e)
         return e;
     if (not isCharArray(e->vt.typ))
         return mkRef(e, getPtrType(e->vt.typ.rep()->base));
-    ExprPtr addr = mkExpr(IMULOP, charPtrType, mkRef(e, IntegerType),
-                          mkIntLit(6));
+    ExprPtr addr = byteAddr(e, charPtrType);
     if (e->vt.typ.p.pad)
         return addr;
     return mkExpr(INTPLUS, charPtrType, addr, mkIntLit(5));
@@ -8248,16 +8254,13 @@ void parseUnaryExpression()
                    plus the zero-based index. */
                 ExprPtr idxExpr = curExpr->expr2;
                 curExpr = mkExpr(INTPLUS, charPtrType,
-                    mkExpr(IMULOP, IntegerType,
-                           mkRef(curExpr->expr1, IntegerType),
-                           mkIntLit(6)),
+                    byteAddr(curExpr->expr1, UnsignedType),
                     idxExpr);
             } else if (arg1Type == CharType)
                 /* An unpacked char array's element has a word to itself, and
                    a char value sits in its rightmost byte. */
                 curExpr = mkExpr(INTPLUS, charPtrType,
-                    mkExpr(IMULOP, IntegerType,
-                           mkRef(curExpr, IntegerType), mkIntLit(6)),
+                    byteAddr(curExpr, UnsignedType),
                     mkIntLit(5));
             else {
                 /* The address of an lvalue is a pointer to its type. */
@@ -8619,11 +8622,15 @@ void structBranch()
     curLab = strLabList;
     while (curLab) {
         if (curLab->ident.ii == curIdent) {
-            formJump(curLab->target);
+            if (curLab->target >= 040000)
+                form1Insn(jumpType + curLab->target);
+            else
+                formJump(curLab->target);
             return;
         }
         curLab = curLab->next;
     }
+    jumpType = InsnTemp[UJ];
     error(errNotDefined);
     throw 8888;
 } /* structBranch */
@@ -8776,7 +8783,51 @@ L16220:
     curSwitch = savSwitch;
 } /* caseStatement */
 
-void ifWhileStatement()
+// Invert a single final branch around a transfer, keeping multi-edge chains
+// and transfers that need a normalization-mode change in their usual layout.
+bool ifTransfer(int64_t skipJump)
+{
+    if (errors || skipJump == 0 || skipJump != objHalfIdx - 1 || arithMode != 1)
+        return false;
+    int64_t code = getObjHalf(skipJump);
+    if (code != InsnTemp[UZA] && code != InsnTemp[U1A])
+        return false;
+    Symbol transfer = SY;
+    if (transfer == RETURNSY) {
+        if (programme::super.back()->procName->typ != voidType)
+            return false;
+        while (skipSp());
+        if (CH != ';')
+            return false;
+    } else if (not has(Bits(BREAKSY, CONTSY, GOTOSY), transfer)) {
+        return false;
+    }
+    if (transfer == GOTOSY) {
+        inSymbol();
+        if (SY != IDENT) {
+            requiredSymErr(IDENT);
+            throw 8888;
+        }
+    }
+    int64_t op = code ^ InsnTemp[UZA] ^ InsnTemp[U1A];
+    if (!(objHalfIdx & 1))
+        --moduleOffset;
+    --objHalfIdx;
+    prevOpcode = -1;
+    jumpType = op;
+    if (transfer == GOTOSY)
+        labCheckAndDefine(false);
+    else if (transfer == RETURNSY)
+        form1Insn(getHelperProc(11) + (op - KVJM - I13));
+    else
+        structBranch();
+    jumpType = InsnTemp[UJ];
+    inSymbol();
+    checkSymAndRead(SEMICOLON);
+    return true;
+}
+
+bool ifWhileStatement(bool isIf)
 {
     int64_t &ifWhlTarget = Statement::super.back()->ifWhlTarget;
 
@@ -8785,6 +8836,7 @@ void ifWhileStatement()
     // Anything a branch can test: a scalar, a pointer, or a packed field of
     // either, which is a type of its own and so not IntegerType.  bldCondOp
     // admits the same set for the ternary.
+    ifWhlTarget = 0;
     if (curExpr->vt.typ.p.pk > (uint64_t)kindPtr) {
         error(errBooleanNeeded);
     } else {
@@ -8792,7 +8844,10 @@ void ifWhileStatement()
         (void) formOperator(BRANCH);
         ifWhlTarget = jumpTarget;
     }
+    if (isIf && ifTransfer(ifWhlTarget))
+        return true;
     Statement();
+    return false;
 } /* ifWhileStatement */
 
 // ---- Declaration-site initializers (C-style) -------------------------------
@@ -9348,8 +9403,12 @@ Statement::Statement()
                 labCheckAndDefine(false);
                 inSymbol();
             } else if (SY == IFSY) {
-                ifWhileStatement();
-                if (SY == ELSESY) {
+                if (ifWhileStatement(true)) {
+                    if (SY == ELSESY) {
+                        inSymbol();
+                        Statement();
+                    }
+                } else if (SY == ELSESY) {
                     elseJump = 0;
                     formJump(elseJump);
                     fixup(0, ifWhlTarget);
@@ -9370,7 +9429,7 @@ Statement::Statement()
                 setBrCont();
                 strLabList->target = moduleOffset;
                 curOffset.ii = moduleOffset;
-                ifWhileStatement();
+                ifWhileStatement(false);
                 disableNorm();
                 form1Insn(InsnTemp[UJ] + curOffset.ii);
                 fixup(0, ifWhlTarget);

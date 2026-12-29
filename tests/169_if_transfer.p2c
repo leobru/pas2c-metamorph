@@ -1,0 +1,31 @@
+/*=k9,l0*/
+int result;
+
+void stopEarly(int stop) {
+    if (stop) return;
+    else result += 1;
+    result += 2;
+}
+
+void main(int argc, char **argv) {
+    int i;
+    stopEarly(1);
+    stopEarly(0);
+    if (result == 3) goto forward;
+    result = 100;
+forward:
+    i = 0;
+again:
+    ++i;
+    if (i < 3) goto again;
+    while (i < 8) {
+        ++i;
+        if (i == 4) continue;
+        if (i == 7) break;
+        result += i;
+    }
+    if (i == 7 && result == 14) goto done;
+    result = 200;
+done:
+    printf("%d %d\n", i, result);
+}
