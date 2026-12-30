@@ -160,9 +160,9 @@ promotion needed after definition-mode reads.
 - `struct` and `union` share `kindStruct`; union fields overlap and size is the
   maximum member size. Inline anonymous records promote their fields. Named
   nested records use the separate `struct`/`union`/`enum` tag namespace.
-- `__packed struct` allocates fields from the high end; `__packed __lsb struct`
-  allocates from bit 0. A C-style `field:width` makes the containing record
-  packed.
+- Put `__packed` after an array declarator, or immediately after `struct`
+  or `union` before any tag. Record fields start at the high end by default.
+  `__packed __lsb` starts at bit 0. A C-style `field:width` enables packing.
 - Globals and explicit statics may have load-time initializers. Initializers
   contain absolute words only; relocatable addresses are rejected.
 - A string initializes a character array as contents, not a pointer. An

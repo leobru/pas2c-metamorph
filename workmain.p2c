@@ -12,7 +12,7 @@
 //
 const int false = 0U, true = 1U;
 //
-const __packed char boilerplate[] = " BESM-6 C THAT NEVER WAS (2026)\n";
+const char boilerplate[] __packed = " BESM-6 C THAT NEVER WAS (2026)\n";
 //
 typedef int ifcb[30];
 typedef ifcb *pfcb;

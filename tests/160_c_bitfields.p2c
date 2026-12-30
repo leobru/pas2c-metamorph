@@ -14,7 +14,7 @@ typedef union { msbrec r; int w; } msbview;
 typedef union { int bits:6; int w; } bitunion;
 
 // Explicit low-bit-first order applies to the postfix spelling too.
-typedef __packed __lsb struct {
+typedef struct __packed __lsb {
     int a:6, b:18, c:24;
 } lsbrec;
 typedef union { lsbrec r; int w; } lsbview;
@@ -34,8 +34,8 @@ typedef struct {
     char next;
 } promoted;
 
-// The existing prefix spelling remains usable beside the C spelling.
-typedef __packed struct {
+// A packed struct may mix type widths and declarator bit widths.
+typedef struct __packed {
     int:6 old;
     int fresh:18;
     int:24 last;

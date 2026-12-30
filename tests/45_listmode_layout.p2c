@@ -12,7 +12,7 @@
 // requires one, and the two word it differently -- PASMITXT under the
 // emulator, the built-in table on the host.
 //
-typedef __packed struct { int:6 tagbits; int:1 flagbit; int:20 spare; } hdr;
+typedef struct __packed { int:6 tagbits; int:1 flagbit; int:20 spare; } hdr;
 typedef struct { int alpha; hdr head; char label[8]; int omega; } rec;
 //
 // Two file-scope variables: the first lands at the start of the module's

@@ -64,11 +64,18 @@ pointers, structures, unions, enumerations, and routines. A source module
 contains declarations and uses a routine named `main` as its program entry
 point.
 
-Packed arrays specify the element width in bits:
+For arrays, put `__packed` after the brackets of each packed declarator:
 
 ```c
-__packed int:8 bytes[12];
-typedef __packed char alfa[6];
+int:8 bytes[12] __packed;
+typedef char alfa[6] __packed;
+```
+
+For records, put `__packed` immediately after `struct` or `union`, before
+any tag. Add `__lsb` immediately after `__packed` for low-bit-first fields:
+
+```c
+struct __packed __lsb pair { int:6 a, b; } value;
 ```
 
 The language also supports C-style function pointers, nested routines,

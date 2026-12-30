@@ -6545,7 +6545,7 @@ TPtr makeArrayType(int64_t asize, TPtr elem, bool makePacked)
 
 struct parseTypeRef {
     static std::vector<parseTypeRef*> super;
-    parseTypeRef(TPtr & newtype, int64_t skipTarget_);
+    parseTypeRef(TPtr & newtype, int64_t skipTarget_, Symbol recordKeyword = NOSY);
     ~parseTypeRef() { super.pop_back(); }
     typedef std::pair<int64_t, int64_t> pair;
     typedef pair pair7[7];
@@ -6642,7 +6642,7 @@ struct Declarator {
 
 // One declarator operator.  opFun carries the parameter signature its
 // '(...)' spelled out; opArray carries its bounds.
-enum DclOpKind { opPtr, opArray, opFun };
+enum DclOpKind { opPtr, opArray, opFun, opPackedArray };
 
 struct DclOp {
     DclOpKind opKind;
@@ -6728,6 +6728,7 @@ void readDeclaratorCore(std::vector<DclOp> & ops, Declarator & d)
         error(errNoIdent);
         d.name = 0;
     }
+    size_t suffixBase = ops.size();
     while (SY == LBRACK or (wasGroup and SY == LPAREN)) {
         if (SY == LPAREN) {
             SigPtr sig = parseSignature();
@@ -6739,17 +6740,16 @@ void readDeclaratorCore(std::vector<DclOp> & ops, Declarator & d)
             ops.push_back({opArray, NULL, 0, r});
         }
     }
+    if (SY == PACKEDSY) {
+        if (suffixBase == ops.size() or ops[suffixBase].opKind != opArray)
+            error(errBadSymbol);
+        else
+            ops[suffixBase].opKind = opPackedArray;
+        inSymbol();
+    }
 }
 
-// packedFlag mirrors parseTypeRef's own array-suffix handling ('TYPE
-// [size]', its curDim==1 case): only the outermost array dimension of
-// a multi-dim declarator (e.g. int matrix[2][3]'s [2]) carries it, since
-// makeArrayType's flag describes how elements of the final array are
-// packed, not
-// each nesting level. ops is applied innermost-first (reverse of source
-// order), so the outermost dimension is ops.front(), processed last.
-Declarator parseOneDeclarator(TPtr baseType, bool packedFlag = false,
-                              bool isForwardRef = false)
+Declarator parseOneDeclarator(TPtr baseType, bool isForwardRef = false)
 {
     Declarator d;
     std::vector<DclOp> ops;
@@ -6776,7 +6776,7 @@ Declarator parseOneDeclarator(TPtr baseType, bool packedFlag = false,
             break;
         default:
             d.type = makeArrayType(it->range.asize, d.type,
-                                   packedFlag and (&*it == &ops.front()));
+                                   it->opKind == opPackedArray);
             d.ptrOnly = false;
         }
         firstOp = false;
@@ -6834,15 +6834,13 @@ SigPtr parseSignature()
             }
             TPtr paramType{};
             // Scoped exactly as parseGroupedDecls's typeParser is.
-            bool packedFlag;
             {
                 parseTypeRef sigTypeParser(paramType,
                                            skipToSet | Bits(IDENT, RPAREN, COMMA));
-                packedFlag = sigTypeParser.isPacked;
             }
             nameOptional = true;
             noExtentOk = true;
-            Declarator d = parseOneDeclarator(paramType, packedFlag);
+            Declarator d = parseOneDeclarator(paramType);
             nameOptional = false;
             noExtentOk = false;
             if (d.type.p.pk == kindArray)
@@ -6873,32 +6871,18 @@ SigPtr parseSignature()
 // a typedef name, or a field).
 void parseGroupedDecls(int64_t skipTarget,
                        std::function<void(Declarator&)> reg,
-                       bool fieldWidths = false)
+                       bool fieldWidths = false, Symbol recordKeyword = NOSY)
 {
     TPtr baseTy{};
-    // Named (not a temporary) so isPacked is still readable after the
-    // type-spec is parsed, to apply to each declarator's own array
-    // suffix below (parseTypeRef's own '__packed TYPE[size]' form
-    // consumes/resets isPacked itself, but here the range is a
-    // declarator suffix, not part of the type-spec tokens, so nothing
-    // resets it). Scoped to end right here, though: parseTypeRef::super
-    // must be popped back to the *enclosing* type-spec (e.g. the struct
-    // this field-group belongs to, if any) before reg() runs below --
-    // packOneField reads parseTypeRef::super.back()->cases expecting
-    // that enclosing record's running bit-packing state, not this
-    // field's own fresh one, and every struct's psize silently came out
-    // 0 (breaking array-of-struct sizing) while typeParser was still on
-    // the stack during registration.
-    bool packedFlag;
     bool forwardRef;
     {
-        parseTypeRef typeParser(baseTy, skipTarget | Bits(COMMA, SEMICOLON));
-        packedFlag = typeParser.isPacked;
+        parseTypeRef typeParser(baseTy, skipTarget | Bits(COMMA, SEMICOLON),
+                                recordKeyword);
         forwardRef = typeParser.isForwardRef;
     }
     bool more;
     do {
-        Declarator d = parseOneDeclarator(baseTy, packedFlag, forwardRef);
+        Declarator d = parseOneDeclarator(baseTy, forwardRef);
         // C spelling: a record bit width follows this declarator, so each
         // member in a comma group may choose its own.  The field keeps the
         // narrow integer type used by the existing prefix spelling.
@@ -7023,6 +7007,22 @@ L11622:
     }
 } /* packOneField */
 
+// Record modifiers follow the keyword.
+void readRecPack(bool &isPacked, bool &lsbOrder)
+{
+    isPacked = SY == PACKEDSY;
+    lsbOrder = false;
+    if (isPacked) {
+        inSymbol();
+        if (SY == IDENT and curIdent == toText("**LSB")) {
+            lsbOrder = true;
+            inSymbol();
+        }
+        if (SY != BEGINSY)
+            requiredSymErr(BEGINSY);
+    }
+}
+
 parseRecordDecl::parseRecordDecl(TPtr & rectype, bool isOuterDecl_, bool isUnion_)
     : isOuterDecl(isOuterDecl_), isUnion(isUnion_)
 {
@@ -7059,21 +7059,27 @@ parseRecordDecl::parseRecordDecl(TPtr & rectype, bool isOuterDecl_, bool isUnion
     // nested record uses a typedef'd type name.
     cases1 = cases;                     // union base: offset + packing state
     cases2 = cases;                     // running max extent (union only)
-    while (has(Bits(IDENT, TYPESY, ENUMSY, STRUCTSY) | Bits(UNIONSY, PACKEDSY), SY)) {
+    while (has(Bits(IDENT, TYPESY, ENUMSY, STRUCTSY) | Bits(UNIONSY), SY)) {
+        Symbol recordKeyword = NOSY;
         if (SY == STRUCTSY or SY == UNIONSY) {
-            bool nestedIsUnion = (SY == UNIONSY);
-            if (isUnion)
-                cases = cases1;
+            recordKeyword = SY;
             lookupMode = lookField;
             inSymbol();                 // consume 'struct'/'union'
-            parseRecordDecl(curType, false, nestedIsUnion);   // consumes { ... }
-            if (isUnion and unionMemberBigger(cases2, cases, isPacked))
-                cases2 = cases;
-            if (SY == SEMICOLON) {
+            if (SY != PACKEDSY) {
+                if (isUnion)
+                    cases = cases1;
+                parseRecordDecl(curType, false, recordKeyword == UNIONSY);
+                if (isUnion and unionMemberBigger(cases2, cases, isPacked))
+                    cases2 = cases;
+                if (SY == SEMICOLON) {
+                    lookupMode = lookField;
+                    inSymbol();
+                }
                 lookupMode = lookField;
-                inSymbol();
+                continue;
             }
-        } else {
+        }
+        {
             parseGroupedDecls(skipTarget | Bits(UNIONSY, STRUCTSY, ENDSY),
                 [&](Declarator & d) {
                     // In a union each declarator is a separate member starting
@@ -7101,7 +7107,7 @@ parseRecordDecl::parseRecordDecl(TPtr & rectype, bool isOuterDecl_, bool isUnion
                     packOneField(curEnum, d.type);
                     if (isUnion and unionMemberBigger(cases2, cases, isPacked))
                         cases2 = cases;
-                }, true);
+                }, true, recordKeyword);
         }
         lookupMode = lookField;
     }
@@ -7131,7 +7137,7 @@ parseRecordDecl::parseRecordDecl(TPtr & rectype, bool isOuterDecl_, bool isUnion
 // declaration-time constant-value parser.  Only the forward declaration
 // (above) is visible here.
 
-parseTypeRef::parseTypeRef(TPtr & newtype, int64_t skipTarget_)
+parseTypeRef::parseTypeRef(TPtr & newtype, int64_t skipTarget_, Symbol recordKeyword)
     : skipTarget(skipTarget_)
 {
     bool &inTypeDef = programme::super.back()->inTypeDef;
@@ -7139,7 +7145,6 @@ parseTypeRef::parseTypeRef(TPtr & newtype, int64_t skipTarget_)
     isPacked = false;
     lsbOrder = false;
     isForwardRef = false;
-L12247:
     if (SY == IDENT)
         markTypeSym();
     if (SY == ENUMSY) {
@@ -7287,25 +7292,16 @@ L12366:             error(errNotAType);
             }
         }
     } else {
-        if (SY == PACKEDSY) {
-            isPacked = true;
-            inSymbol();
-            // '__lsb' after '__packed' packs the fields of a struct from the
-            // low end of the word (the first one starts at bit 0) instead of
-            // from the high end.  Recognized by its spelling, like FORTRAN and
-            // ASSEMBLER, so it stays an ordinary identifier elsewhere; the
-            // test must precede the markTypeSym at L12247.
-            if (SY == IDENT and curIdent == toText("**LSB")) { // '__lsb': '_' shares the code of '*'
-                lsbOrder = true;
-                inSymbol();
-            }
-            goto L12247;
-        }
-        if (SY == STRUCTSY or SY == UNIONSY) {
+        if (recordKeyword != NOSY or SY == STRUCTSY or SY == UNIONSY) {
             // A union is a kindStruct whose members overlap (same base offset,
             // size = max member); the only difference from a struct is the
             // layout mode passed to parseRecordDecl.
-            bool typeIsUnion = (SY == UNIONSY);
+            if (recordKeyword == NOSY) {
+                recordKeyword = SY;
+                inSymbol();
+            }
+            bool typeIsUnion = recordKeyword == UNIONSY;
+            readRecPack(isPacked, lsbOrder);
             curType.setRep(
                 besm6_alloc_record<Types>(offsetof(Types, szStruct)));
             curType.rep()->variants.setRep(NULL);
@@ -7324,7 +7320,6 @@ L12366:             error(errNotAType);
             typ121z = curType;
             cases.size = 0;
             cases.count = 0;
-            inSymbol();
             parseRecordDecl(curType, true, typeIsUnion);
         } else {
             error(errNotAType);
@@ -7342,13 +7337,14 @@ L12366:             error(errNotAType);
         }
         checkSymAndRead(RBRACK);
     }
+    bool packedArray = rangeCnt and SY == PACKEDSY;
+    if (packedArray)
+        inSymbol();
     curType = tempType;
     for (curDim = rangeCnt - 1; curDim >= 0; --curDim) {
         curType = makeArrayType(ranges[curDim].asize, curType,
-                                isPacked and (curDim == 0));
+                                packedArray and (curDim == 0));
     }
-    if (rangeCnt)
-        isPacked = false;
 /* L13020: */
     if (errors)
         skip(skipToSet | Bits(RPAREN, RBRACK, SEMICOLON));
@@ -8756,13 +8752,12 @@ int64_t registerDecls(IdentRecPtr & decls)
     while (SY == IDENT and curIdent == toText("REGISTER")) { // pins a pointer in an index register
         inSymbol();
         TPtr regType{};
-        bool packedFlag, forwardRef;
+        bool forwardRef;
         {
             parseTypeRef regTypeParser(regType, skipToSet | Bits(IDENT, SEMICOLON));
-            packedFlag = regTypeParser.isPacked;
             forwardRef = regTypeParser.isForwardRef;
         }
-        Declarator d = parseOneDeclarator(regType, packedFlag, forwardRef);
+        Declarator d = parseOneDeclarator(regType, forwardRef);
         // The pointee goes through regBase because it is needed again
         // below, for the DEREF node.
         TPtr regBase{};
@@ -10261,17 +10256,15 @@ void parseParameters(SigPtr matchTo)
         // Scoped exactly as parseGroupedDecls's typeParser is: see its
         // comment for why parseTypeRef::super must be popped back before
         // any registration code runs.
-        bool packedFlag;
         {
             parseTypeRef paramTypeParser(paramType, skipToSet | Bits(IDENT, RPAREN, COMMA));
-            packedFlag = paramTypeParser.isPacked;
         }
         // Set only here, and only once parseTypeRef is done, so that a
         // struct spelled out in the parameter's own type-spec still holds
         // its fields to the usual "every declarator is named" rule.
         nameOptional = true;
         noExtentOk = true;
-        Declarator d = parseOneDeclarator(paramType, packedFlag);
+        Declarator d = parseOneDeclarator(paramType);
         nameOptional = false;
         noExtentOk = false;
         /* An array parameter is a pointer to its element, as in C.  The
@@ -10463,14 +10456,7 @@ programme::programme(int64_t & l2arg1z, IdentRecPtr const l2idr2z_, bool bodyBlo
     switchDepth = 0;
     lineNesting = lineNesting + 1;
     labFence = numLabTop;
-    // Not just TYPESY -- a type-spec can also open with
-    // '__packed'/'struct'/'enum' (mirrors parseRecordDecl's own
-    // field-group loop condition), so those must be recognized as a
-    // declaration start too, or a leading '__packed int x;' would never
-    // be seen as one. Declared here (above the do-while, not inside it)
-    // so it's visible both in the loop body and in the do-while's own
-    // trailing condition below, whose scope excludes the body's locals.
-    int64_t declStartSys = Bits(TYPESY, PACKEDSY, STRUCTSY) |
+    int64_t declStartSys = Bits(TYPESY, STRUCTSY) |
                            Bits(ENUMSY, EXTERNSY, STATICSY);
     do {
         if (SY == CONSTSY) {
@@ -10481,26 +10467,25 @@ programme::programme(int64_t & l2arg1z, IdentRecPtr const l2idr2z_, bool bodyBlo
             lookup2 = lookupMode = lookUse;
             inSymbol();
             markTypeSym();
-            if (not has(Bits(TYPESY, PACKEDSY, STRUCTSY, ENUMSY), SY)) {
+            if (not has(Bits(TYPESY, STRUCTSY, ENUMSY), SY)) {
                 error(errNotAType);
                 skip(skipToSet | Bits(SEMICOLON));
                 if (SY == SEMICOLON)
                     inSymbol();
             } else {
                 TPtr constBase;
-                bool packedFlag, forwardRef;
+                bool forwardRef;
                 lookup2 = lookupMode = lookDef;
                 {
                     parseTypeRef typeParser(constBase,
                         skipToSet | Bits(IDENT, MUL, LPAREN, COMMA) |
                         Bits(SEMICOLON));
-                    packedFlag = typeParser.isPacked;
                     forwardRef = typeParser.isForwardRef;
                 }
                 bool moreConsts = true;
                 while (moreConsts) {
                     noExtentOk = true;
-                    Declarator d = parseOneDeclarator(constBase, packedFlag,
+                    Declarator d = parseOneDeclarator(constBase,
                                                       forwardRef);
                     noExtentOk = false;
                     lookup2 = lookupMode = lookUse;
@@ -10621,12 +10606,12 @@ programme::programme(int64_t & l2arg1z, IdentRecPtr const l2idr2z_, bool bodyBlo
     //
     while (has(declStartSys, SY)) {
         TPtr baseTy{};
-        bool packedFlag, forwardRef;
+        bool forwardRef;
         bool staticDecl = SY == STATICSY;
         if (staticDecl) {
             inSymbol();
             markTypeSym();
-            if (not has(Bits(TYPESY, PACKEDSY, STRUCTSY) | Bits(ENUMSY), SY)) {
+            if (not has(Bits(TYPESY, STRUCTSY) | Bits(ENUMSY), SY)) {
                 error(errBadSymbol);
                 skip(skipToSet | Bits(SEMICOLON));
                 if (SY == SEMICOLON)
@@ -10639,7 +10624,7 @@ programme::programme(int64_t & l2arg1z, IdentRecPtr const l2idr2z_, bool bodyBlo
         if (externDecl) {
             inSymbol();
             markTypeSym();
-            if (not has(Bits(TYPESY, PACKEDSY, STRUCTSY) | Bits(ENUMSY), SY)) {
+            if (not has(Bits(TYPESY, STRUCTSY) | Bits(ENUMSY), SY)) {
                 error(errBadSymbol);
                 skip(skipToSet | Bits(SEMICOLON));
                 if (SY == SEMICOLON)
@@ -10656,11 +10641,10 @@ programme::programme(int64_t & l2arg1z, IdentRecPtr const l2idr2z_, bool bodyBlo
         lookup2 = lookupMode = lookDef;
         {
             parseTypeRef typeParser(baseTy, skipToSet | Bits(IDENT, MUL, LPAREN, COMMA) | Bits(SEMICOLON));
-            packedFlag = typeParser.isPacked;
             forwardRef = typeParser.isForwardRef;
         }
         noExtentOk = true;
-        Declarator d = parseOneDeclarator(baseTy, packedFlag, forwardRef);
+        Declarator d = parseOneDeclarator(baseTy, forwardRef);
         lookup2 = lookUse;
         noExtentOk = false;
         if (d.name == 0) {
@@ -10865,7 +10849,7 @@ programme::programme(int64_t & l2arg1z, IdentRecPtr const l2idr2z_, bool bodyBlo
                     lookup2 = lookupMode = lookDef;   // the next name is a definition too
                     inSymbol();
                     noExtentOk = true;
-                    d = parseOneDeclarator(baseTy, packedFlag, forwardRef);
+                    d = parseOneDeclarator(baseTy, forwardRef);
                     lookup2 = lookupMode = lookUse;
                     noExtentOk = false;
                 }

@@ -1,0 +1,4 @@
+/*=k9,l0*/
+__packed char bytes[6];
+
+void main(int argc, char **argv) {}

@@ -1,5 +1,5 @@
 /*=l0*/
-typedef __packed int:6 pair[2];
+typedef int:6 pair[2] __packed;
 
 pair s = t"AB";
 int t;

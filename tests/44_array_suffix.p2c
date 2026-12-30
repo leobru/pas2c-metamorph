@@ -2,7 +2,7 @@
 //
 int arr[5];
 char chars[5];
-__packed int:8 packed[14];
+int:8 packed[14] __packed;
 int matrix[2][3];
 int idx;
 void main(int argc, char **argv) {

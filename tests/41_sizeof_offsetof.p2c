@@ -3,7 +3,7 @@
 typedef struct {
     int x, y;
 } point;
-typedef __packed struct {
+typedef struct __packed {
     char a, b;
     int c;
 } tiny;

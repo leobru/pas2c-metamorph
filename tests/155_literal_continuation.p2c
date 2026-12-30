@@ -1,6 +1,6 @@
 /*=k9,l0*/
-typedef __packed char chars[4];
-typedef __packed int:6 textchars[4];
+typedef char chars[4] __packed;
+typedef int:6 textchars[4] __packed;
 
 chars ascii = "A\
 B\

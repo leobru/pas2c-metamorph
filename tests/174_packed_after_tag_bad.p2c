@@ -1,0 +1,4 @@
+/*=k9,l0*/
+struct pair __packed { int:6 a, b; } value;
+
+void main(int argc, char **argv) {}

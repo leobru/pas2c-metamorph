@@ -102,7 +102,7 @@ Each entry pops what was pushed for it, one word for `PRINTF` and two for
 arriving at `PRINTF`'s own frame, so a single epilogue serves both.
 
 An enum has no conversion of its own, so a name is passed as a name: a cast to
-a word of eight six-bit characters -- `typedef __packed int:6 name8[8]`, or any
+a word of eight six-bit characters -- `typedef int:6 name8[8] __packed`, or any
 other spelling of that shape -- answers the enumerator's name rather than its
 ordinal.  `TONAME` requests the table with `dumpEnumNames` and reads the entry
 the ordinal selects, `KATI`/`KUTC` putting the ordinal in the address modifier

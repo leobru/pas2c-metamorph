@@ -1,7 +1,7 @@
 /*=k9,l0*/
 int strlen(char *) assembler;
 
-__packed char bytes[30];
+char bytes[30] __packed;
 int ok;
 int start;
 int nul;

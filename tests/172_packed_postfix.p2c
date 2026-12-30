@@ -1,0 +1,26 @@
+/*=k9,l0*/
+char packed[6] __packed = "ABCDEF", unpacked[6];
+
+typedef struct container {
+    struct __packed __lsb pair { int:6 a, b; } pair;
+    char bytes[6] __packed, chars[6];
+} container;
+
+struct container rec;
+struct pair pairval;
+union __packed __lsb choice { int:6 bits; int word; } view;
+union choice copy;
+
+void main(int argc, char **argv) {
+    int:8 (*row)[6] __packed;
+    printf(" ARRAYS %d %d %d %d %c\n", sizeof(packed), sizeof(unpacked),
+           sizeof(*row), sizeof(char[6] __packed), packed[5]);
+    rec.pair.b = 7;
+    pairval.a = 5;
+    printf(" FIELDS %d %d %d %d %d\n", sizeof(pairval), offsetof(container, bytes),
+           offsetof(container, chars), rec.pair.b, pairval.a);
+    view.word = 0;
+    view.bits = 3;
+    copy = view;
+    printf(" UNION %d\n", copy.word);
+}

@@ -1,5 +1,5 @@
 /*=k9,l0*/
-__packed char bytes[12] = "ABCDEFGHIJK";
+char bytes[12] __packed = "ABCDEFGHIJK";
 
 void main(int argc, char **argv) {
     char *p;

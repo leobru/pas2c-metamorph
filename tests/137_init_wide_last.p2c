@@ -11,7 +11,7 @@
 // value, so the wide string has to be the last one for the leak to reach the
 // body.  Here the next expression() after it is the first printf's format.
 //
-__packed char tail[7] = "ABCDEFG";
+char tail[7] __packed = "ABCDEFG";
 int i;
 //
 void main(int argc, char **argv) {

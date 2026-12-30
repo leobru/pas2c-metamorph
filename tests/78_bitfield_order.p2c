@@ -3,12 +3,12 @@
 // declaration: unmarked packs from the high end of the word, '__packed __lsb'
 // packs from bit 0 up.  '__lsb' is recognized only after '__packed', so it
 // stays an ordinary identifier everywhere else.
-typedef __packed struct {
+typedef struct __packed {
     int:6 a;
     int:18 b;
     int:24 c;
 } msbrec;
-typedef __packed __lsb struct {
+typedef struct __packed __lsb {
     int:6 a;
     int:18 b;
     int:24 c;
@@ -18,11 +18,11 @@ typedef union { lsbrec r; int w; } lsbview;
 //
 // A __lsb member inside an unmarked container: the member's own order must
 // not leak into the container.
-typedef __packed __lsb struct {
+typedef struct __packed __lsb {
     int:6 x;
     int:6 y;
 } pairrec;
-typedef __packed struct {
+typedef struct __packed {
     int:12 head;
     pairrec inner;
     int:24 tail;
